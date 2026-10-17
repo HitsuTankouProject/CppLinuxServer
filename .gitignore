@@ -12,3 +12,4 @@ cmake-build-*/
 # Local environment
 .env
 .vscode/
+/server
