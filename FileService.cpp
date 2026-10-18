@@ -1,7 +1,9 @@
 #include "FileService.h"
 
 #include <iostream>
+#include <fstream>
 #include <system_error>
+#include <algorithm>
 
 // rootDirectory_(rootDirectory)=> init the rootDirectory_ = rootDirectory
 // {rootDirectory_ = rootDirectory}=> init the rootDirectory_ first and change it's value to rootDirectory later
@@ -55,7 +57,6 @@ bool FileService::TryGetFileInfo(const std::string& fileName, FileInfo& fileInfo
 
     return true;
 }
-
 
 // List -> all the files inside the file we find
 std::vector<FileInfo> FileService::ListFiles() const
@@ -114,4 +115,70 @@ std::vector<FileInfo> FileService::ListFiles() const
 
     return fileList;
 }
+
+
+bool FileService::TryReadFile(const std::string& fileName, std::uintmax_t offset, std::vector<char>& buffer) const
+{
+    // empty the buffer
+    buffer.clear();
+
+    FileInfo fileInfo;
+    // try to get the file data
+    if (!TryGetFileInfo(fileName, fileInfo)) return false;
+    // check the starting location is bigger then the file's size or not
+    if (offset > fileInfo.fileSize_) return false;
+
+    const std::filesystem::path fullPath = rootDirectory_ / fileName;
+
+    //open file at binary
+    std::ifstream file(fullPath, std::ios::binary);
+
+    // check can open success or not
+    if (!file.is_open()) return false;
+
+    // get the bytes need to read
+    const std::uintmax_t remainingBytes = fileInfo.fileSize_ - offset;
+
+    // every time it reads bytes wont over then the maxBytes_
+    // change the maxBytes_ can change the reading speed
+    const std::uintmax_t bytesToRead = std::min(remainingBytes, maxBytes_);
+    // check the bytesToRead isnt == 0 or over the max limit 
+    if (bytesToRead == 0 || bytesToRead > buffer.max_size()) return true;
+
+    // got the streamoff and streamsize limits.
+    const std::uintmax_t streamoffCanHandleMaxByte = static_cast<std::uintmax_t>(std::numeric_limits<std::streamoff>::max());
+    const std::uintmax_t streamsizeCanHandleMaxByte = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+    // check the offset is over then the streamoff limit or not 
+    // check the bytesToRead is over then the streamsize limit or not 
+    if (offset > streamoffCanHandleMaxByte || bytesToRead > streamsizeCanHandleMaxByte) return false;
+
+    // set the taeget location i want to read 
+    file.seekg(static_cast<std::streamoff>(offset));
+
+    if (!file) return false;
+
+    // to extend the buffer size to the bytesToRead volume
+    // to make sure it wont be not enough volume to store the data
+    buffer.resize(static_cast<std::size_t>(bytesToRead));
+
+    const std::streamsize bytesToReadSize = static_cast<std::streamsize>(bytesToRead);
+    // file.read(*buffer point, the data size write inside to the buffer)
+    // buffer.data()= the pointer of the std::vector<char>*
+    file.read(buffer.data(), bytesToReadSize);
+
+    // file.gcount() = how much it actually read
+    // check is it read data as I want
+    if (file.gcount() != bytesToReadSize)
+    {
+        buffer.clear();
+        return false;
+    }
+
+    return true;
+
+
+}
+
+
+
 

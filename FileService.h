@@ -18,14 +18,32 @@ public:
     // use to be the file's path we want 
     explicit FileService(const std::filesystem::path& rootDirectory);
 
-    // it will return to can I get the files
-    bool TryGetFileInfo( const std::string& fileName, FileInfo& fileInfo ) const;
+    // it will return to can I get the file or not
+    // FileInfo only have the name and sizes
+    bool TryGetFileInfo(const std::string& fileName, FileInfo& fileInfo) const;
 
     // List -> all the child files throught the file's path
     std::vector<FileInfo> ListFiles() const;
+
+    // Try Read The File by part
+    // it allow me can read the data by part and part
+    // wont read the whole File once time
+    // offset = the start of this part read
+    // buffer = the data it read 
+    bool TryReadFile(const std::string& fileName, std::uintmax_t offset, std::vector<char>& buffer) const;
+
 
 private:
     // this is store the file's path we want to fine 
     // it will refresh every time when I use the FileService(path)
     std::filesystem::path rootDirectory_;
+
+    // 1 Kib = 1024 bytes
+    static constexpr std::uintmax_t kibibyte_ = 1024;
+    // the Kib of once read
+    static constexpr std::uintmax_t maxKibForOneRead_ = 64;
+    // the total byte of once read
+    static constexpr std::uintmax_t maxBytes_ = kibibyte_ * maxKibForOneRead_;
+
+
 };
