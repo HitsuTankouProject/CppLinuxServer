@@ -50,8 +50,8 @@ bool FileService::TryGetFileInfo(const std::string& fileName, FileInfo& fileInfo
     }
 
     // fill up the fileInfo
-    fileInfo.fileName = fileName;
-    fileInfo.fileSize = fileSize;
+    fileInfo.fileName_ = fileName;
+    fileInfo.fileSize_ = fileSize;
 
     return true;
 }
