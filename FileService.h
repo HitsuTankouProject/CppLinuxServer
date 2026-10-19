@@ -9,6 +9,9 @@ struct FileInfo
     std::string fileName_ = "";
     std::uintmax_t fileSize_  = 0;
 };
+
+
+
 class FileService
 {
 public:
@@ -31,6 +34,10 @@ public:
     // offset = the start of this part read
     // buffer = the data it read 
     bool TryReadFile(const std::string& fileName, std::uintmax_t offset, std::vector<char>& buffer) const;
+
+
+
+
 
 
 private:
