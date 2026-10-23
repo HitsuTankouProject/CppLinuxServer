@@ -2,6 +2,12 @@
 
 #include <cstdint>
 #include <cstddef>
+
+enum class FileCommand : std::uint8_t
+{
+    Download = 0x01
+};
+
 struct FileHeader
 {
     std::uint64_t fileSize = 0;
@@ -11,6 +17,7 @@ class FileTransferProtocol
 {
 public:
 
+//File's side
     // cuting the file's size to multi target bytes files
     // sizeof(std::uint64_t) = 8Bytes
     static constexpr std::size_t fileHeaderSize_ = sizeof(std::uint64_t);
@@ -19,6 +26,20 @@ public:
     static void EncodeFileSize(std::uint64_t fileSize,char* buffer);
     // those multi byte files reunite to the file
     static std::uint64_t DecodeFileSize(const char* buffer);
+// end
+
+// file's name
+
+    // the size of file's name allow in
+    // uint16_t => 2 bytes
+    static constexpr std::size_t fileNameLengthSize_ = sizeof(std::uint16_t);
+
+    // file's name => bytes
+    static void EncodeFileNameLength(std::uint16_t nameLength, char* buffer);
+    // bytes => file's name
+    static std::uint16_t DecodeFileNameLength(const char* buffer);
+
+// end
 
 private:
 

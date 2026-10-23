@@ -42,3 +42,35 @@
         // return result
         return fileSize;
     }
+
+void FileTransferProtocol::EncodeFileNameLength(std::uint16_t nameLength, char* buffer)
+{
+    for (std::size_t byteIndex = 0; byteIndex < fileNameLengthSize_; byteIndex++)
+    {
+        // Big-endian tech
+        // 1. (fileNameLengthSize_ - 1 - byteIndex) target the target byte location
+        // 2. get the right shift value
+        const std::size_t shift = (fileNameLengthSize_ - 1 - byteIndex) * bitsPerByte_;
+
+        // 1. (nameLength >> shift) shift the target byte to the last bytes
+        // 2. & byteMask_ is using to take the lower byte inside the (fileSize >> shift)
+        buffer[byteIndex] = static_cast<char>((nameLength >> shift) & byteMask_);
+    }
+}
+
+std::uint16_t FileTransferProtocol::DecodeFileNameLength(const char* buffer)
+{
+    // result
+    std::uint16_t nameLength = 0;
+
+    for (std::size_t byteIndex = 0; byteIndex < fileNameLengthSize_; byteIndex++)
+    {
+        // 1. (nameLength << bitsPerByte_) left shift to give out the 00 empty space for the next data
+        // 2. static_cast<unsigned char>(buffer[byteIndex]) = take the next data (part)
+        // 3. use or(|) to add together
+        nameLength = static_cast<std::uint16_t>( (nameLength << bitsPerByte_) | static_cast<unsigned char>(buffer[byteIndex]));
+    }
+
+    // return to result
+    return nameLength;
+}
