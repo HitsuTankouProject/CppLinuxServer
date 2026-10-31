@@ -179,6 +179,81 @@ bool FileService::TryReadFile(const std::string& fileName, std::uintmax_t offset
 
 }
 
+bool FileService::TryGetBinaryFile(const FileInfo& fileInfo, std::ifstream& file) const
+{
+    const std::filesystem::path fullPath = rootDirectory_ / fileInfo.fileName_;
+    // Close the previously opened file
+    if (file.is_open()) file.close();
+    
+    file.clear();
+    //open file at binary
+    file.open(fullPath, std::ios::binary);
 
+    // check can open success or not
+    return file.is_open();
+}
+
+bool FileService::TryReadBinaryFile(std::ifstream& file, const FileInfo& fileInfo, std::uintmax_t offset, std::vector<char>& buffer) const
+{
+    // empthy the buffer store
+    buffer.clear();
+
+    // Check whether the file is open
+    if (!file.is_open()) return false;
+
+    // Check whether offset is valid
+    if (offset > fileInfo.fileSize_) return false;
+
+    // Calculate remaining bytes
+    const std::uintmax_t remainingBytes = fileInfo.fileSize_ - offset;
+
+    // Read up to maxBytes_ each time
+    const std::uintmax_t bytesToRead = std::min(remainingBytes, maxBytes_);
+
+    // if end of file
+    if (bytesToRead == 0) return true;
+
+    // Check buffer capacity
+    if (bytesToRead > buffer.max_size()) return false;
+
+    // got the streamoff and streamsize limits.
+    // both are getting the limit of the offset and size of read
+    // use to be the uintmax_t max (according the offset or bytesToRead type)
+    // Get streamoff / streamsize limits → Convert to uintmax_t
+    const std::uintmax_t streamoffCanHandleMaxByte = static_cast<std::uintmax_t>(std::numeric_limits<std::streamoff>::max());
+    const std::uintmax_t streamsizeCanHandleMaxByte = static_cast<std::uintmax_t>( std::numeric_limits<std::streamsize>::max());
+
+    // check the offset is over then the streamoff limit or not 
+    // check the bytesToRead is over then the streamsize limit or not 
+    if (offset > streamoffCanHandleMaxByte || bytesToRead > streamsizeCanHandleMaxByte) return false;
+
+    // Move reading position
+    // it will changing the file so it cant be const(just reading)
+    file.seekg(static_cast<std::streamoff>(offset));
+
+    // check the seekg is success or not 
+    if (!file) return false;
+
+    // changing the the buffer's size the bytesToRead
+    buffer.resize(static_cast<std::size_t>(bytesToRead));
+
+    // file.read(...) is need the type of streamsize(have +-)
+    const std::streamsize bytesToReadSize = static_cast<std::streamsize>(bytesToRead);
+
+    // Read binary data
+    // putting inside to the buffer
+    file.read(buffer.data(), bytesToReadSize);
+
+    // checking the data's size is same of I want to read
+    if (file.gcount() != bytesToReadSize)
+    {
+        // if not the same(maybe readind extra / less )
+        // clean the buffer data
+        buffer.clear();
+        return false;
+    }
+
+    return true;
+}
 
 

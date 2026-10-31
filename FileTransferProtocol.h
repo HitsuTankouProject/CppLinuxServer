@@ -3,9 +3,11 @@
 #include <cstdint>
 #include <cstddef>
 
-enum class FileCommand : std::uint8_t
+enum class FileResponse : std::uint8_t
 {
-    Download = 0x01
+    Success = 0x00,
+    FileNotFound = 0x01,
+    ReadError = 0x02
 };
 
 struct FileHeader

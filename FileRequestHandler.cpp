@@ -6,6 +6,8 @@
 #include <array>
 #include <vector>
 
+// clientSocket is the road of try to receive from which channel
+// & fileName is ~= out string fileName in c#
 bool FileRequestHandler::TryReceiveDownloadRequest(int clientSocket, std::string& fileName)
 {
     fileName.clear();

@@ -4,6 +4,11 @@
 #include <cerrno>
 #include <cstddef>
 
+
+// sending the chunk's data (a part of the file)
+// clientSocket = during this sending which TCP Connection use
+// data = the chunk's file data
+// dataSize = the chunk's file data Size
 bool TcpConnection::TrySendChunk(int clientSocket, const char* data, std::size_t dataSize)
 {
     std::size_t totalSent = 0;
@@ -34,6 +39,10 @@ bool TcpConnection::TrySendChunk(int clientSocket, const char* data, std::size_t
     return true;
 }
 
+
+// receive the chunk's file (a part of the file)
+// buffer = received chunk should put at (loaction)
+// bufferSize = the received chunk whole Size
 bool TcpConnection::TryReceiveChunk(int clientSocket, char* buffer, std::size_t bufferSize)
 {
     std::size_t totalReceived = 0;

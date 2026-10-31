@@ -35,9 +35,14 @@ public:
     // buffer = the data it read 
     bool TryReadFile(const std::string& fileName, std::uintmax_t offset, std::vector<char>& buffer) const;
 
+    // Try get file in binary
+    // use to sending the file to client
+    bool TryGetBinaryFile(const std::string& fileName, std::ifstream& file) const;
 
-
-
+    // Try real the binary file
+    // use to sending the file to client
+    // file.seekg and read will change the file so it cant be const;
+    bool TryReadBinaryFile(std::ifstream& file, const FileInfo& fileInfo, std::uintmax_t offset, std::vector<char>& buffer) const;
 
 
 private:
