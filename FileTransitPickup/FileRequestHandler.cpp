@@ -1,6 +1,6 @@
 #include "FileRequestHandler.h"
 
-#include "../Network/TcpConnection.h"
+#include "../Network/TcpSocketIO.h"
 #include "FileTransferProtocol.h"
 
 #include <array>
@@ -16,7 +16,7 @@ bool FileRequestHandler::TryReceiveDownloadRequest(int clientSocket, std::string
     char commandBuffer = 0;
 
     // check is that reciving data or not
-    if (!TcpConnection::TryReceiveChunk( clientSocket, &commandBuffer, sizeof(commandBuffer))) return false;
+    if (!TcpSocketIO::TryReceiveExact(clientSocket, &commandBuffer, sizeof(commandBuffer))) return false;
 
     const auto command = static_cast<FileCommand>(static_cast<unsigned char>(commandBuffer));
 
@@ -25,7 +25,7 @@ bool FileRequestHandler::TryReceiveDownloadRequest(int clientSocket, std::string
     // 2. Receive File Name Length (2 Bytes)
     std::array<char, FileTransferProtocol::fileNameLengthSize_> lengthBuffer{};
 
-    if (!TcpConnection::TryReceiveChunk(clientSocket, lengthBuffer.data(),lengthBuffer.size())) return false;
+    if (!TcpSocketIO::TryReceiveExact(clientSocket, lengthBuffer.data(),lengthBuffer.size())) return false;
 
     const std::uint16_t fileNameLength = FileTransferProtocol::DecodeFileNameLength( lengthBuffer.data() );
 
@@ -35,7 +35,7 @@ bool FileRequestHandler::TryReceiveDownloadRequest(int clientSocket, std::string
     // 4. Receive File Name
     std::vector<char> nameBuffer(fileNameLength);
 
-    if (!TcpConnection::TryReceiveChunk( clientSocket, nameBuffer.data(), nameBuffer.size())) return false;
+    if (!TcpSocketIO::TryReceiveExact( clientSocket, nameBuffer.data(), nameBuffer.size())) return false;
 
     // 5. Convert received bytes to string
     fileName.assign(nameBuffer.data(), nameBuffer.size() );

@@ -1,4 +1,4 @@
-#include "TcpConnection.h"
+#include "TcpSocketIO.h"
 
 #include <sys/socket.h>
 #include <cerrno>
@@ -9,7 +9,7 @@
 // clientSocket = during this sending which TCP Connection use
 // data = the chunk's file data
 // dataSize = the chunk's file data Size
-bool TcpConnection::TrySendChunk(int clientSocket, const char* data, std::size_t dataSize)
+bool TcpSocketIO::TrySendAll(int clientSocket, const char* data, std::size_t dataSize)
 {
     std::size_t totalSent = 0;
 
@@ -43,7 +43,7 @@ bool TcpConnection::TrySendChunk(int clientSocket, const char* data, std::size_t
 // receive the chunk's file (a part of the file)
 // buffer = received chunk should put at (loaction)
 // bufferSize = the received chunk whole Size
-bool TcpConnection::TryReceiveChunk(int clientSocket, char* buffer, std::size_t bufferSize)
+bool TcpSocketIO::TryReceiveExact(int clientSocket, char* buffer, std::size_t bufferSize)
 {
     std::size_t totalReceived = 0;
 

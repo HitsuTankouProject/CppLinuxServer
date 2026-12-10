@@ -2,7 +2,7 @@
 
 #include "FileRequestHandler.h"
 #include "FileTransferProtocol.h"
-#include "../Network/TcpConnection.h"
+#include "../Network/TcpSocketIO.h"
 
 #include <fstream>
 #include <array>
@@ -50,7 +50,7 @@ bool FileTransferServer::TrySendFile( int clientSocket, const std::string& fileN
         // sending back the result to client
         const char response = static_cast<char>(FileResponse::FileNotFound);
         // using the same socket
-        TcpConnection::TrySendChunk( clientSocket, &response, sizeof(response));
+        TcpSocketIO::TrySendAll( clientSocket, &response, sizeof(response));
 
         return false;
     }
@@ -60,7 +60,7 @@ bool FileTransferServer::TrySendFile( int clientSocket, const std::string& fileN
     if (!fileService_.TryGetBinaryFile(fileInfo, file))
     {
         const char response = static_cast<char>(FileResponse::FileNotFound);
-        TcpConnection::TrySendChunk(clientSocket, &response, sizeof(response));
+        TcpSocketIO::TrySendAll(clientSocket, &response, sizeof(response));
         return false;
     }
 
@@ -68,7 +68,7 @@ bool FileTransferServer::TrySendFile( int clientSocket, const std::string& fileN
     const char response = static_cast<char>(FileResponse::Success);
 
     // if the result cant sending propuily, wont do the send file process
-    if (!TcpConnection::TrySendChunk(clientSocket, &response, sizeof(response))) return false;
+    if (!TcpSocketIO::TrySendAll(clientSocket, &response, sizeof(response))) return false;
 
     // Encode and send file size.
     // create a file size buffers
@@ -79,7 +79,7 @@ bool FileTransferServer::TrySendFile( int clientSocket, const std::string& fileN
     // sending to the client
     // also if cant send it -> wont send the really file
     // because it cant send it and the client didnt know what is those recived files
-    if (!TcpConnection::TrySendChunk( clientSocket, headerBuffer.data(), headerBuffer.size())) return false;
+    if (!TcpSocketIO::TrySendAll( clientSocket, headerBuffer.data(), headerBuffer.size())) return false;
 
     // Send file data in chunks
 
@@ -97,7 +97,7 @@ bool FileTransferServer::TrySendFile( int clientSocket, const std::string& fileN
         if (buffer.empty()) return false;
 
         // try to send it 
-        if (!TcpConnection::TrySendChunk( clientSocket, buffer.data(), buffer.size())) return false;
+        if (!TcpSocketIO::TrySendAll( clientSocket, buffer.data(), buffer.size())) return false;
 
         offset += buffer.size();
     }
