@@ -2,7 +2,7 @@
 
 #include "FileRequestHandler.h"
 #include "FileTransferProtocol.h"
-#include "TcpConnection.h"
+#include "../Network/TcpConnection.h"
 
 #include <array>
 #include <cstdint>

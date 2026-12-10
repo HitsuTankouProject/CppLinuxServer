@@ -8,6 +8,7 @@ enum class NetworkResult : std::uint8_t
     Success = 0x01,
     Error   = 0x02
 };
+
 enum class AccountResult : std::uint8_t
 {
     Success = 0x00,

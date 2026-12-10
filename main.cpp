@@ -1,7 +1,15 @@
-#include <iostream>
+#include "Network/UdpSocket.h"
 
 int main()
 {
-    std::cout << "C++ Linux Server Build Started" << std::endl;
+    UdpSocket udpSocket(5001);
+
+    if (!udpSocket.Start())
+    {
+        return 1;
+    }
+
+    udpSocket.Run();
+
     return 0;
 }

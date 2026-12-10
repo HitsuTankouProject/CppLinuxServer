@@ -12,7 +12,7 @@ class SessionManager
 public:
     AccountResult AddSession( const std::string& sessionId,const SessionObject& session);
 
-    SessionObject* FindSession(const std::string& sessionId);
+    AccountResult SessionManager::FindSession(const std::string& sessionId, SessionObject*& targetSession )
 
     AccountResult RemoveSession(const std::string& sessionId);
 
