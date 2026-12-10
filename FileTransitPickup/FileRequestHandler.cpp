@@ -1,6 +1,6 @@
 #include "FileRequestHandler.h"
 
-#include "../Network/TcpSocketIO.h"
+#include "../Network/TCP/TcpSocketIO.h"
 #include "FileTransferProtocol.h"
 
 #include <array>

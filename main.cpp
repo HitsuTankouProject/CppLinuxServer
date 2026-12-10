@@ -1,5 +1,5 @@
-#include "Network/TcpServer.h"
-#include "Network/TcpConnection.h"
+#include "Network/TCP/TcpServer.h"
+#include "Network/TCP/TcpConnection.h"
 
 #include <iostream>
 

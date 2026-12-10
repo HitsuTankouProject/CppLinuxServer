@@ -2,7 +2,7 @@
 
 #include "FileRequestHandler.h"
 #include "FileTransferProtocol.h"
-#include "../Network/TcpSocketIO.h"
+#include "../Network/TCP/TcpSocketIO.h"
 
 #include <fstream>
 #include <array>
