@@ -1,8 +1,7 @@
 #include "Network/TcpServer.h"
-#include "Network/TcpSocketIO.h"
+#include "Network/TcpConnection.h"
 
 #include <iostream>
-#include <unistd.h>
 
 int main()
 {
@@ -16,31 +15,22 @@ int main()
 
     if (clientSocket < 0) return 1;
 
+    TcpConnection connection(clientSocket, clientAddress);
+
     std::cout << "Client connected\n";
 
     constexpr std::size_t bufferSize = 12;
     char buffer[bufferSize]{};
 
-    if (!TcpSocketIO::TryReceiveExact(
-        clientSocket, buffer, bufferSize))
-    {
-        close(clientSocket);
+    if (!connection.TryReceiveExact(buffer, bufferSize))
         return 1;
-    }
 
     std::cout << "Received: ";
     std::cout.write(buffer, bufferSize);
     std::cout << '\n';
 
-    if (!TcpSocketIO::TrySendAll(
-        clientSocket, buffer, bufferSize))
-    {
-        close(clientSocket);
+    if (!connection.TrySendAll(buffer, bufferSize))
         return 1;
-    }
-
-    close(clientSocket);
-    tcpServer.Stop();
 
     return 0;
 }
