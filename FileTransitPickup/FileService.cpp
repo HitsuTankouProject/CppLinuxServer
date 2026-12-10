@@ -178,10 +178,10 @@ bool FileService::TryReadFile(const std::string& fileName, std::uintmax_t offset
 
 
 }
-
-bool FileService::TryGetBinaryFile(const FileInfo& fileInfo, std::ifstream& file) const
+bool FileService::TryGetBinaryFile( const FileInfo& fileInfo, std::ifstream& file) const
 {
     const std::filesystem::path fullPath = rootDirectory_ / fileInfo.fileName_;
+
     // Close the previously opened file
     if (file.is_open()) file.close();
     

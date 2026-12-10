@@ -1,4 +1,5 @@
 #pragma once
+#include <fstream>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -9,8 +10,6 @@ struct FileInfo
     std::string fileName_ = "";
     std::uintmax_t fileSize_  = 0;
 };
-
-
 
 class FileService
 {
@@ -37,7 +36,7 @@ public:
 
     // Try get file in binary
     // use to sending the file to client
-    bool TryGetBinaryFile(const std::string& fileName, std::ifstream& file) const;
+    bool TryGetBinaryFile(const FileInfo& fileInfo, std::ifstream& file) const;
 
     // Try real the binary file
     // use to sending the file to client

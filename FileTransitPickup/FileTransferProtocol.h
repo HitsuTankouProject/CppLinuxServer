@@ -3,6 +3,11 @@
 #include <cstdint>
 #include <cstddef>
 
+enum class FileCommand : std::uint8_t
+{
+    Download = 0x01
+};
+
 enum class FileResponse : std::uint8_t
 {
     Success = 0x00,

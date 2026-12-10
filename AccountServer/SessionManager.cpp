@@ -17,11 +17,9 @@ AccountResult SessionManager::AddSession( const std::string& sessionId,const Ses
 AccountResult SessionManager::FindSession(const std::string& sessionId, SessionObject*& targetSession)
 {
     targetSession = nullptr;
-
     auto iterator = sessions.find(sessionId);
     if (iterator == sessions.end()) return AccountResult::SessionNotFound;
-
-    targetSession = iterator->second;
+    targetSession = &iterator->second;
     return AccountResult::Success;
 }
 

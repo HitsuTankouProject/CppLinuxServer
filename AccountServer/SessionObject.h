@@ -18,4 +18,4 @@ struct SessionObject{
     // if !udpBound -> udpEndpoint() should be empty
     // Whether UDP endpoint has been authenticated and bound
     bool udpBound = false;
-}
+};

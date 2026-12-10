@@ -4,6 +4,7 @@
 #include "FileTransferProtocol.h"
 #include "../Network/TcpConnection.h"
 
+#include <fstream>
 #include <array>
 #include <cstdint>
 #include <iostream>
