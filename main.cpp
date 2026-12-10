@@ -1,36 +1,35 @@
-#include "Network/TCP/TcpServer.h"
-#include "Network/TCP/TcpConnection.h"
+#include "Network/UDP/UdpSocket.h"
 
+#include <arpa/inet.h>
 #include <iostream>
 
 int main()
 {
-    TcpServer tcpServer(5000);
+    UdpSocket udpSocket(5001);
 
-    if (!tcpServer.Start()) return 1;
+    if (!udpSocket.Start()) return 1;
 
-    sockaddr_in clientAddress{};
+    sockaddr_in targetAddress{};
 
-    const int clientSocket = tcpServer.AcceptClient(clientAddress);
+    targetAddress.sin_family = AF_INET;
+    targetAddress.sin_port = htons(5002);
 
-    if (clientSocket < 0) return 1;
-
-    TcpConnection connection(clientSocket, clientAddress);
-
-    std::cout << "Client connected\n";
-
-    constexpr std::size_t bufferSize = 12;
-    char buffer[bufferSize]{};
-
-    if (!connection.TryReceiveExact(buffer, bufferSize))
+    if (inet_pton(AF_INET, "127.0.0.1",
+        &targetAddress.sin_addr) != 1)
         return 1;
 
-    std::cout << "Received: ";
-    std::cout.write(buffer, bufferSize);
-    std::cout << '\n';
+    const char message[] = "Hello UDP Client";
 
-    if (!connection.TrySendAll(buffer, bufferSize))
+    if (!udpSocket.TrySendTo(
+        targetAddress,
+        message,
+        sizeof(message) - 1))
+    {
+        std::cerr << "UDP Send Failed\n";
         return 1;
+    }
+
+    std::cout << "UDP Send Successful\n";
 
     return 0;
 }

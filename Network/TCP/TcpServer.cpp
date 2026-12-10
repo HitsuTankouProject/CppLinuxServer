@@ -21,6 +21,16 @@ bool TcpServer::Start()
     // Prevent creating another listening socket.
     if (serverSocket >= 0) return false;
 
+    // int socket(
+    // int domain,      // Which address family to use.
+    //                  // AF_INET(IPv4), AF_INET6(IPv6)
+    // int type,        // The type of socket communication.
+    //                  // SOCK_STREAM => Byte Stream(usally in TCP)
+    //                  // SOCK_DGRAM => Datagram(usally in UDP)
+    // int protocol     // Which protocol to use.
+    //                  // 0 => Use the default protocol
+    //                  // based on domain and type.
+    // );
     serverSocket = socket(AF_INET, SOCK_STREAM, 0);
 
     if (serverSocket < 0)
