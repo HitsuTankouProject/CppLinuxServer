@@ -1,0 +1,161 @@
+#include "ByteSerializer.h"
+
+
+// Convert a uint8_t value into a single byte.
+bool ByteSerializer::TryWriteUInt8(std::uint8_t value, char* buffer, std::size_t bufferSize)
+{
+    // Check if the buffer is valid and has enough capacity.
+    if (buffer == nullptr || bufferSize < sizeof(std::uint8_t))
+        return false;
+
+    // Store the byte directly without shifting.
+    buffer[0] = static_cast<char>(value);
+
+    return true;
+}
+
+// Convert a single byte into a uint8_t value.
+bool ByteSerializer::TryReadUInt8(const char* buffer, std::size_t bufferSize, std::uint8_t& value)
+{
+    // Check if the buffer is valid and contains enough data.
+    if (buffer == nullptr || bufferSize < sizeof(std::uint8_t))
+        return false;
+
+    // Read the byte directly as an unsigned integer.
+    value = static_cast<std::uint8_t>(buffer[0]);
+
+    return true;
+}
+
+// baiscaly just spec the data to high and low char part(8 + 8 bits)(1+1 byte)
+// the bufferSize should be at least 16 bits(2 bytes)
+bool ByteSerializer::TryWriteUInt16(std::uint16_t value, char* buffer, std::size_t bufferSize)
+{
+    // Check if the buffer is valid and has enough capacity.
+    // 
+    if (buffer == nullptr || bufferSize < sizeof(std::uint16_t))
+        return false;
+
+    // if the value = 00000011 11011011
+
+    // Store the high byte. 
+    // 00000011 11011011 => 00000000 00000011
+    // 00000000 00000011 & 00000000 11111111
+    // => 00000011
+    buffer[0] = static_cast<char>((value >> 8) & 0xFF);
+
+    // Store the low byte.
+    // 00000011 11011011 & 00000000 11111111
+    // => 00000000 11011011
+    buffer[1] = static_cast<char>(value & 0xFF);
+
+    return true;
+}
+
+// reGroup to be the uint16_t type
+// buffer => buffer pointer
+// value => return result
+bool ByteSerializer::TryReadUInt16(const char* buffer, std::size_t bufferSize, std::uint16_t& value)
+{
+    // Check if the buffer is valid and contains enough data.
+    if (buffer == nullptr || bufferSize < sizeof(std::uint16_t))
+        return false;
+
+    // Extract the high byte and the low byte.
+    std::uint8_t highByte = static_cast<std::uint8_t>(buffer[0]);
+    std::uint8_t lowByte = static_cast<std::uint8_t>(buffer[1]);
+
+    // Shift the high byte left by 8 bits and combine both bytes.
+    // 1. build 2 empty uint16_t
+    // one uint16_t hight = highByte 0x00
+    // one uint16_t low = 0x00 lowByte
+    // 2. hight | low => only both bits are 0 => return 0
+    value = static_cast<std::uint16_t>((highByte << 8) | lowByte);
+
+    return true;
+}
+
+// baiscaly just spec the data to each char part
+// uint32_t ver 
+bool ByteSerializer::TryWriteUInt32(std::uint32_t value, char* buffer, std::size_t bufferSize)
+{
+    // Check if the buffer is valid and has enough capacity.
+    if (buffer == nullptr || bufferSize < sizeof(std::uint32_t))
+        return false;
+
+    buffer[0] = static_cast<char>((value >> 24) & 0xFF);
+    buffer[1] = static_cast<char>((value >> 16) & 0xFF);
+    buffer[2] = static_cast<char>((value >> 8) & 0xFF);
+    buffer[3] = static_cast<char>(value & 0xFF);
+
+    return true;
+}
+
+// reGroup to be the uint32_t type
+bool ByteSerializer::TryReadUInt32(const char* buffer, std::size_t bufferSize, std::uint32_t& value)
+{
+    // Check if the buffer is valid and contains enough data.
+    if (buffer == nullptr || bufferSize < sizeof(std::uint32_t))
+        return false;
+
+    // Extract the high byte and the low byte.
+    std::uint8_t firstByte = static_cast<std::uint8_t>(buffer[0]);
+    std::uint8_t secondByte = static_cast<std::uint8_t>(buffer[1]);
+    std::uint8_t thirdByte  = static_cast<std::uint8_t>(buffer[2]);
+    std::uint8_t fourthByte = static_cast<std::uint8_t>(buffer[3]);
+
+    // Shift the high byte left by 8 bits and combine both bytes.
+    value = (static_cast<std::uint32_t>(firstByte) << 24) |
+            (static_cast<std::uint32_t>(secondByte) << 16) |
+            (static_cast<std::uint32_t>(thirdByte) << 8) |
+             static_cast<std::uint32_t>(fourthByte);
+
+    return true;
+}
+
+// baiscaly just spec the data to each char part
+// uint64_t ver 
+bool ByteSerializer::TryWriteUInt64(std::uint64_t value, char* buffer, std::size_t bufferSize)
+{
+    // Check if the buffer is valid and has enough capacity.
+    if (buffer == nullptr || bufferSize < sizeof(std::uint64_t))
+        return false;
+
+    buffer[0] = static_cast<char>((value >> 56) & 0xFF);
+    buffer[1] = static_cast<char>((value >> 48) & 0xFF);
+    buffer[2] = static_cast<char>((value >> 40) & 0xFF);
+    buffer[3] = static_cast<char>((value >> 32) & 0xFF);
+    buffer[4] = static_cast<char>((value >> 24) & 0xFF);
+    buffer[5] = static_cast<char>((value >> 16) & 0xFF);
+    buffer[6] = static_cast<char>((value >> 8) & 0xFF);
+    buffer[7] = static_cast<char>(value & 0xFF);
+
+    return true;
+}
+
+// reGroup to be the uint64_t type
+bool ByteSerializer::TryReadUInt64(const char* buffer, std::size_t bufferSize, std::uint64_t& value)
+{
+    // Check if the buffer is valid and contains enough data.
+    if (buffer == nullptr || bufferSize < sizeof(std::uint64_t))
+        return false;
+
+    // Extract the high byte and the low byte.
+    std::uint16_t firstPart = static_cast<std::uint16_t>(
+        ( static_cast<std::uint8_t>(buffer[0]) << 8) |  static_cast<std::uint8_t>(buffer[1]));
+    std::uint16_t secondPart = static_cast<std::uint16_t>(
+        ( static_cast<std::uint8_t>(buffer[2]) << 8) |  static_cast<std::uint8_t>(buffer[3]));
+    std::uint16_t thirdPart = static_cast<std::uint16_t>(
+        ( static_cast<std::uint8_t>(buffer[4]) << 8) |  static_cast<std::uint8_t>(buffer[5]));
+    std::uint16_t fourthPart = static_cast<std::uint16_t>(
+        ( static_cast<std::uint8_t>(buffer[6]) << 8) |  static_cast<std::uint8_t>(buffer[7]));
+
+
+    // Shift the high byte left by 8 bits and combine both bytes.
+    value = (static_cast<std::uint64_t>(firstPart) << 48) |
+            (static_cast<std::uint64_t>(secondPart) << 32) |
+            (static_cast<std::uint64_t>(thirdPart) << 16) |
+             static_cast<std::uint64_t>(fourthPart);
+
+    return true;
+}

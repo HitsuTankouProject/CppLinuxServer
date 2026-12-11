@@ -1,49 +1,58 @@
-#include "Network/UDP/UdpSocket.h"
+#include "Network/Serialization/ByteSerializer.h"
 
 #include <iostream>
 #include <array>
 
 int main()
 {
-    UdpSocket udpSocket(5001);
-
-    if (!udpSocket.Start()) return 1;
-
-    constexpr std::size_t bufferSize = 1200;
-
-    std::array<char, bufferSize> buffer{};
-
-    sockaddr_in senderAddress{};
-    std::size_t receivedSize = 0;
-
-    while (true)
+    for (int testValue = 0; testValue <= 255; ++testValue)
     {
-        if (!udpSocket.TryReceiveFrom(
-            senderAddress,
+        std::uint8_t originalValue = static_cast<std::uint8_t>(testValue);
+        std::uint8_t decodedValue = 0;
+
+        std::array<char, sizeof(std::uint8_t)> buffer{};
+
+        // Serialize the original value.
+        if (!ByteSerializer::TryWriteUInt8(
+            originalValue,
+            buffer.data(),
+            buffer.size()))
+        {
+            std::cerr << "Serialization Failed\n";
+            return 1;
+        }
+
+        // Check the serialized byte.
+        if (static_cast<std::uint8_t>(buffer[0]) != originalValue)
+        {
+            std::cerr << "Serialized Byte Check Failed\n";
+            return 1;
+        }
+
+        // Deserialize the byte.
+        if (!ByteSerializer::TryReadUInt8(
             buffer.data(),
             buffer.size(),
-            receivedSize))
+            decodedValue))
         {
-            std::cerr << "UDP Receive Failed\n";
-            continue;
+            std::cerr << "Deserialization Failed\n";
+            return 1;
         }
 
-        std::cout << "Received " << receivedSize << " bytes: ";
-
-        std::cout.write(buffer.data(), receivedSize);
-        std::cout << '\n';
-
-        if (!udpSocket.TrySendTo(
-            senderAddress,
-            buffer.data(),
-            receivedSize))
+        // Compare the original and decoded values.
+        if (originalValue != decodedValue)
         {
-            std::cerr << "UDP Send Failed\n";
-            continue;
+            std::cerr << "Round-trip Test Failed: "
+                      << testValue << '\n';
+            return 1;
         }
 
-        std::cout << "UDP Send Successful\n";
+        std::cout << "Original: " << testValue
+                  << " | Decoded: " << static_cast<int>(decodedValue)
+                  << " | PASS\n";
     }
+
+    std::cout << "All 256 UInt8 Tests Passed\n";
 
     return 0;
 }
