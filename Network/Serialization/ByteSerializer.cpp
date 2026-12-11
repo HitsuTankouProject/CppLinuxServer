@@ -10,7 +10,7 @@ bool ByteSerializer::TryWriteUInt8(std::uint8_t value, char* buffer, std::size_t
 
     // Store the byte directly without shifting.
     buffer[0] = static_cast<char>(value);
-
+    // trying to push in other pc
     return true;
 }
 
