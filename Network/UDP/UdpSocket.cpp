@@ -6,6 +6,7 @@
 
 #include <array>
 #include <iostream>
+#include <cerrno>
 
 UdpSocket::UdpSocket(std::uint16_t port)
     : listenPort(port)
@@ -140,5 +141,55 @@ bool UdpSocket::TrySendTo(const sockaddr_in& targetAddress, const char* data, st
         }
 
         return static_cast<std::size_t>(sentBytes) == dataSize;
+    }
+}
+
+bool UdpSocket::TryReceiveFrom( sockaddr_in& senderAddress, char* buffer, std::size_t bufferSize, std::size_t& receivedSize)
+{
+    receivedSize = 0;
+    senderAddress = {};
+
+    if (!IsOpen()) return false;
+
+    while (true)
+    {
+        socklen_t senderAddressSize = sizeof(senderAddress);
+
+        // Receive Data from the socket
+        // ssize_t recvfrom(
+        // int sockfd,                  // using Socket
+        // void* buf,                   // the buffer of the data store
+        // size_t len,                  // the buffer's size(max can store)(bytes)
+        // int flags,                   // any extra setting of this Receive
+        //                              // 0(default), MSG_TRUNC(the actual datagram size)
+        // struct sockaddr* src_addr,   // the ip-address and port number of the sender
+        // socklen_t* addrlen           // the src_addr's size
+        // );
+        const ssize_t receivedBytes = recvfrom(
+            serverSocket,
+            buffer,
+            bufferSize,
+            MSG_TRUNC,
+            reinterpret_cast<sockaddr*>(&senderAddress),
+            &senderAddressSize
+        );
+
+        if (receivedBytes < 0)
+        {
+            // Retry if interrupted by a signal.
+            if (errno == EINTR) continue;
+
+            return false;
+        }
+
+        // Reject datagrams larger than the receive buffer.
+        // the receivedBytes's size should less then or same the bufferSize
+        // if over it means data lost(buffer's size not enought to carely the data (truncated))
+        if (static_cast<std::size_t>(receivedBytes) > bufferSize)
+            return false;
+
+        receivedSize = static_cast<std::size_t>(receivedBytes);
+
+        return true;
     }
 }
