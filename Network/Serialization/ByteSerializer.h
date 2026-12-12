@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <bit>
+#include <string>
 
 class ByteSerializer
 {
@@ -44,5 +45,7 @@ public:
     static bool TryWriteChar(char value, char* buffer, std::size_t bufferSize);
     static bool TryReadChar(const char* buffer, std::size_t bufferSize, char& value);
 
+    static bool TryWriteString(const std::string& value, char* buffer, std::size_t bufferSize);
+    static bool TryReadString(const char* buffer, std::size_t bufferSize, std::string& value);
 
 };

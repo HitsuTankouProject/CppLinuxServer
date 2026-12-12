@@ -1,5 +1,6 @@
 #include "ByteSerializer.h"
-
+#include <cstring>
+#include <limits>
 
 // Convert a uint8_t value into a single byte.
 bool ByteSerializer::TryWriteUInt8(std::uint8_t value, char* buffer, std::size_t bufferSize)
@@ -165,6 +166,7 @@ bool ByteSerializer::TryWriteInt8(std::int8_t value, char* buffer, std::size_t b
     // the data didnt change any, so can use it as well
     return TryWriteUInt8(static_cast<std::uint8_t>(value), buffer, bufferSize);
 }
+
 bool ByteSerializer::TryReadInt8(const char* buffer, std::size_t bufferSize, std::int8_t& value)
 {
     // got the unsignedValue first
@@ -263,6 +265,7 @@ bool ByteSerializer::TryWriteDouble(double value, char* buffer, std::size_t buff
     // Serialize the bit pattern in big-endian byte order.
     return TryWriteUInt64(unsignedValue, buffer, bufferSize);
 }
+
 bool ByteSerializer::TryReadDouble(const char* buffer, std::size_t bufferSize, double& value)
 {
     std::uint64_t unsignedValue = 0;
@@ -320,6 +323,67 @@ bool ByteSerializer::TryReadChar(const char* buffer, std::size_t bufferSize, cha
 
     // Read the character directly from the buffer.
     value = buffer[0];
+
+    return true;
+}
+
+// string to buffer
+// string's size(4 bytes/32 bits) + string data (char[])
+// like "Hello" -> 00 00 00 05 + [48 65 6C 6C 6F] => 4 + 5 bytes => 9 bytes
+// the large string can use the file transform, like Json / xml
+bool ByteSerializer::TryWriteString(const std::string& value, char* buffer, std::size_t bufferSize)
+{
+    // get the size of the uint32(32 bits)
+    constexpr std::size_t headerSize = sizeof(std::uint32_t);
+
+    // get the string's size(value)
+    const std::size_t stringSize = value.size();
+
+    // Check if the string length exceeds the uint32_t limit.
+    if (stringSize > std::numeric_limits<std::uint32_t>::max()) return false;
+
+    // Check if the buffer is valid and has enough capacity.
+    if (buffer == nullptr || bufferSize < headerSize) return false;
+
+    // the buffer should be enough to store the headSize as well
+    // must more then 4 bytes 32 bits
+    if (stringSize > bufferSize - headerSize) return false;
+
+    // Serialize the string length.
+    // already write the data size in frount the buffer head
+    if (!TryWriteUInt32(static_cast<std::uint32_t>(stringSize), buffer, bufferSize))return false;
+
+    // Copy the string data after the length header.
+    // void* std::memcpy(
+    // void* destination,       // the target address () 
+    // const void* source,      // the source address
+    // std::size_t byteCount    // the bytes need to copy
+    // );
+    // std::memcpy() wont check the memory size and extend the buffer autoly
+    // destination should after the head(stringSize)(4 bytes)
+    // because it will cover the stringSize data
+    std::memcpy(buffer + headerSize, value.data(), stringSize);
+
+    return true;
+}
+
+// becase the string lenght is not fixable
+// we need to get the lenght first
+bool ByteSerializer::TryReadString(const char* buffer, std::size_t bufferSize, std::string& value)
+{
+    constexpr std::size_t headerSize = sizeof(std::uint32_t);
+
+    std::uint32_t stringSize = 0;
+
+    // Read the string length from the header.
+    if (!TryReadUInt32(buffer, bufferSize, stringSize)) return false;
+
+    // Check if the buffer contains enough string data.
+    if (stringSize > bufferSize - headerSize) return false;
+
+    // Reconstruct the string from the serialized byte data.
+    // value.assign(the pointer(address), byte count(the reading size))
+    value.assign(buffer + headerSize, stringSize);
 
     return true;
 }
