@@ -227,3 +227,28 @@ bool ByteSerializer::TryReadInt64(const char* buffer, std::size_t bufferSize, st
 
     return true;
 }
+
+// float => Sign(1 bit) + Exponent(8 bits)+ Fraction(23 bits)
+// Exponent = the . in where (using left shift)
+// Fraction = the whole data
+// if the Fraction = 123456789 and the Exponent = 4
+// data => 123.456789 (just a example)
+bool ByteSerializer::TryWriteFloat(float value, char* buffer, std::size_t bufferSize)
+{
+    // Preserve the original bit pattern of the float value.
+    std::uint32_t unsignedValue = std::bit_cast<std::uint32_t>(value);
+
+    // Serialize the bit pattern in big-endian byte order.
+    return TryWriteUInt32(unsignedValue, buffer, bufferSize);
+}
+
+bool ByteSerializer::TryReadFloat(const char* buffer, std::size_t bufferSize, float& value)
+{
+    // Read the original 32-bit pattern from the buffer.
+    std::uint32_t unsignedValue = 0;
+
+    if (!TryReadUInt32(buffer, bufferSize, unsignedValue)) return false;
+    // Reinterpret the bit pattern as a float without changing its bits.
+    value = std::bit_cast<float>(unsignedValue);
+    return true;
+}

@@ -1,137 +1,92 @@
 #include <iostream>
-#include <cstdint>
+#include <iomanip>
 #include <limits>
+#include <bit>
+#include <cstdint>
+
 #include "Network/Serialization/ByteSerializer.h"
 
-template<typename T>
-bool TestValue(
-    T originalValue,
-    bool (*writeFunction)(T, char*, std::size_t),
-    bool (*readFunction)(const char*, std::size_t, T&))
+bool TestFloat(float originalValue)
 {
-    char buffer[sizeof(T)]{};
-    T decodedValue = 0;
+    char buffer[sizeof(float)]{};
+    float decodedValue = 0.0f;
 
-    if (!writeFunction(originalValue, buffer, sizeof(buffer)))
+    // Serialize the float value.
+    if (!ByteSerializer::TryWriteFloat(
+        originalValue, buffer, sizeof(buffer)))
     {
-        std::cout << "Serialization Failed: "
-                  << static_cast<std::int64_t>(originalValue)
-                  << '\n';
-
+        std::cout << "Serialization Failed!\n";
         return false;
     }
 
-    if (!readFunction(buffer, sizeof(buffer), decodedValue))
+    // Deserialize the float value.
+    if (!ByteSerializer::TryReadFloat(
+        buffer, sizeof(buffer), decodedValue))
     {
-        std::cout << "Deserialization Failed\n";
+        std::cout << "Deserialization Failed!\n";
         return false;
     }
 
-    if (originalValue != decodedValue)
+    // Compare the original and decoded bit patterns.
+    bool isSuccess =
+        std::bit_cast<std::uint32_t>(originalValue) ==
+        std::bit_cast<std::uint32_t>(decodedValue);
+
+    std::cout << "Original Value: " << originalValue << '\n';
+
+    std::cout << "Serialized Bytes: ";
+
+    for (std::size_t i = 0; i < sizeof(buffer); i++)
     {
-        std::cout << "Round-trip Failed\n";
-
-        std::cout << "Original: "
-                  << static_cast<std::int64_t>(originalValue)
-                  << '\n';
-
-        std::cout << "Decoded: "
-                  << static_cast<std::int64_t>(decodedValue)
-                  << '\n';
-
-        return false;
+        std::cout << "0x"
+                  << std::hex << std::uppercase
+                  << std::setw(2) << std::setfill('0')
+                  << static_cast<unsigned int>(
+                      static_cast<std::uint8_t>(buffer[i]))
+                  << ' ';
     }
 
-    return true;
+    std::cout << std::dec << '\n';
+
+    std::cout << "Decoded Value: " << decodedValue << '\n';
+
+    std::cout << (isSuccess ? "Test Passed!" : "Test Failed!")
+              << '\n';
+
+    std::cout << "----------------------------------------\n";
+
+    return isSuccess;
 }
 
 int main()
 {
-    // ==================== Int8 ====================
-
-    for (int i = -128; i <= 127; ++i)
+    const float testValues[] =
     {
-        if (!TestValue(
-            static_cast<std::int8_t>(i),
-            ByteSerializer::TryWriteInt8,
-            ByteSerializer::TryReadInt8))
-            return 1;
-    }
-
-    std::cout << "All 256 Int8 Tests Passed!\n";
-
-    // ==================== Int16 ====================
-
-    for (std::int32_t i = -32768; i <= 32767; ++i)
-    {
-        if (!TestValue(
-            static_cast<std::int16_t>(i),
-            ByteSerializer::TryWriteInt16,
-            ByteSerializer::TryReadInt16))
-            return 1;
-    }
-
-    std::cout << "All 65536 Int16 Tests Passed!\n";
-
-    // ==================== Int32 ====================
-
-    const std::int32_t int32TestValues[] =
-    {
-        std::numeric_limits<std::int32_t>::min(),
-        -1000000,
-        -65536,
-        -256,
-        -1,
-        0,
-        1,
-        255,
-        256,
-        65536,
-        1000000,
-        std::numeric_limits<std::int32_t>::max()
+        0.0f,
+        -0.0f,
+        1.0f,
+        -1.0f,
+        1.5f,
+        -1.5f,
+        0.1f,
+        123.456f,
+        -123.456f,
+        std::numeric_limits<float>::max(),
+        std::numeric_limits<float>::lowest(),
+        std::numeric_limits<float>::min(),
+        std::numeric_limits<float>::denorm_min(),
+        std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity(),
+        std::numeric_limits<float>::quiet_NaN()
     };
 
-    for (const auto value : int32TestValues)
+    for (float testValue : testValues)
     {
-        if (!TestValue(
-            value,
-            ByteSerializer::TryWriteInt32,
-            ByteSerializer::TryReadInt32))
+        if (!TestFloat(testValue))
             return 1;
     }
 
-    std::cout << "All Int32 Tests Passed!\n";
-
-    // ==================== Int64 ====================
-
-    const std::int64_t int64TestValues[] =
-    {
-        std::numeric_limits<std::int64_t>::min(),
-        -1000000000000LL,
-        -4294967296LL,
-        -65536,
-        -1,
-        0,
-        1,
-        65536,
-        4294967296LL,
-        1000000000000LL,
-        std::numeric_limits<std::int64_t>::max()
-    };
-
-    for (const auto value : int64TestValues)
-    {
-        if (!TestValue(
-            value,
-            ByteSerializer::TryWriteInt64,
-            ByteSerializer::TryReadInt64))
-            return 1;
-    }
-
-    std::cout << "All Int64 Tests Passed!\n";
-
-    std::cout << "--------------------------------\n";
-    std::cout << "All Signed Integer Tests Passed!\n";
+    std::cout << "All Float Tests Passed!\n";
 
     return 0;
 }
