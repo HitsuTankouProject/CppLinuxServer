@@ -1,87 +1,123 @@
 #include <iostream>
-#include <string>
-#include <vector>
+#include <array>
 #include <cstdint>
+#include <iomanip>
 
-#include "Network/Serialization/ByteSerializer.h"
-
-bool TestString(const std::string& originalValue)
-{
-    constexpr std::size_t headerSize = sizeof(std::uint32_t);
-
-    std::vector<char> buffer(headerSize + originalValue.size());
-
-    // Serialize the original string.
-    if (!ByteSerializer::TryWriteString(
-        originalValue, buffer.data(), buffer.size()))
-    {
-        std::cout << "Write String Failed!\n";
-        return false;
-    }
-
-    // Deserialize the string.
-    std::string decodedValue;
-
-    if (!ByteSerializer::TryReadString(
-        buffer.data(), buffer.size(), decodedValue))
-    {
-        std::cout << "Read String Failed!\n";
-        return false;
-    }
-
-    // Compare the original and decoded strings.
-    if (originalValue != decodedValue)
-    {
-        std::cout << "Round-trip Test Failed!\n";
-        return false;
-    }
-
-    std::cout << "Original Size: "
-              << originalValue.size() << " Bytes\n";
-
-    std::cout << "Decoded Size: "
-              << decodedValue.size() << " Bytes\n";
-
-    // Display short strings only.
-    if (originalValue.size() <= 32)
-    {
-        std::cout << "Original Value: " << originalValue << '\n';
-        std::cout << "Decoded Value: " << decodedValue << '\n';
-    }
-
-    std::cout << "Round-trip Test Successful!\n";
-    std::cout << "----------------------------------------\n";
-
-    return true;
-}
+#include "Network/Packet/PacketWriter.h"
 
 int main()
 {
-    const std::string testValues[] =
-    {
-        "",
-        "A",
-        "Hello",
-        "Hello World!",
-        "こんにちは",
-        "你好世界",
-        "😀",
-        "Hello 世界 😀",
-        std::string("ABC\0DEF", 7),
-        std::string(255, 'A'),
-        std::string(256, 'B'),
-        std::string(65535, 'C'),
-        std::string(65536, 'D'),
-        std::string(1000000, 'E')
-    };
+    constexpr std::size_t bufferSize = 54;
+    std::array<char, bufferSize> buffer{};
 
-    for (const std::string& testValue : testValues)
+    PacketWriter writer(buffer.data(), buffer.size());
+
+    // Serialize all supported data types.
+    if (!writer.TryWriteUInt8(1) ||
+        !writer.TryWriteString("Player") ||
+        !writer.TryWriteUInt64(1000) ||
+        !writer.TryWriteBool(true) ||
+        !writer.TryWriteFloat(1.5f) ||
+        !writer.TryWriteInt32(-100) ||
+        !writer.TryWriteUInt16(200) ||
+        !writer.TryWriteDouble(-2.5) ||
+        !writer.TryWriteChar('A') ||
+        !writer.TryWriteInt8(-1) ||
+        !writer.TryWriteUInt32(300) ||
+        !writer.TryWriteInt16(-200) ||
+        !writer.TryWriteInt64(-1000))
     {
-        if (!TestString(testValue))
-            return 1;
+        std::cout << "Serialization Failed!\n";
+        return 1;
     }
 
-    std::cout << "All String Tests Passed!\n";
+    std::cout << "All Data Types Written Successfully!\n";
+
+    // Verify the final offset.
+    if (writer.GetWrittenSize() != bufferSize ||
+        writer.GetRemainingSize() != 0)
+    {
+        std::cout << "Offset Test Failed!\n";
+        return 1;
+    }
+
+    std::cout << "Final Offset Test Passed!\n";
+
+    // Expected big-endian byte sequence.
+    const std::array<std::uint8_t, bufferSize> expectedBytes
+    {
+        0x01,                         // UInt8
+
+        0x00, 0x00, 0x00, 0x06,       // String length
+        0x50, 0x6C, 0x61,
+        0x79, 0x65, 0x72,             // Player
+
+        0x00, 0x00, 0x00, 0x00,       // UInt64
+        0x00, 0x00, 0x03, 0xE8,
+
+        0x01,                         // Bool
+
+        0x3F, 0xC0, 0x00, 0x00,       // Float
+
+        0xFF, 0xFF, 0xFF, 0x9C,       // Int32
+
+        0x00, 0xC8,                   // UInt16
+
+        0xC0, 0x04, 0x00, 0x00,       // Double
+        0x00, 0x00, 0x00, 0x00,
+
+        0x41,                         // Char
+
+        0xFF,                         // Int8
+
+        0x00, 0x00, 0x01, 0x2C,       // UInt32
+
+        0xFF, 0x38,                   // Int16
+
+        0xFF, 0xFF, 0xFF, 0xFF,       // Int64
+        0xFF, 0xFF, 0xFC, 0x18
+    };
+
+    // Verify every serialized byte.
+    for (std::size_t i = 0; i < bufferSize; i++)
+    {
+        if (static_cast<std::uint8_t>(buffer[i])
+            != expectedBytes[i])
+        {
+            std::cout << "Byte mismatch at index: "
+                      << i << '\n';
+            return 1;
+        }
+    }
+
+    std::cout << "Byte Sequence Test Passed!\n";
+
+    // Verify that a failed write changes nothing.
+    const auto originalBuffer = buffer;
+
+    if (writer.TryWriteUInt8(255) ||
+        writer.GetWrittenSize() != bufferSize ||
+        buffer != originalBuffer)
+        return 1;
+
+    std::cout << "Buffer Full Test Passed!\n";
+
+    // Reset and reuse the writer.
+    writer.Reset();
+
+    if (writer.GetWrittenSize() != 0 ||
+        writer.GetRemainingSize() != bufferSize ||
+        buffer != originalBuffer)
+        return 1;
+
+    if (!writer.TryWriteUInt32(100) ||
+        writer.GetWrittenSize() != 4)
+        return 1;
+
+    std::cout << "Writer Reuse Test Passed!\n";
+
+    std::cout << "--------------------------------\n";
+    std::cout << "All PacketWriter Integration Tests Passed!\n";
 
     return 0;
 }
