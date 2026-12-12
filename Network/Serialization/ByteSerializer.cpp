@@ -298,3 +298,28 @@ bool ByteSerializer::TryReadBool(const char* buffer, std::size_t bufferSize, boo
 
     return true;
 }
+
+// only write the first 1 byte
+// C++ char is 1 byte and C# is 2 byte
+bool ByteSerializer::TryWriteChar(char value, char* buffer, std::size_t bufferSize)
+{
+    // Check if the buffer is valid and has enough capacity.
+    if (buffer == nullptr || bufferSize < sizeof(char)) return false;
+
+    // Write the character directly into the buffer.
+    buffer[0] = value;
+
+    return true;
+}
+
+// only read the first 1 byte
+bool ByteSerializer::TryReadChar(const char* buffer, std::size_t bufferSize, char& value)
+{
+    // Check if the buffer is valid and has enough data.
+    if (buffer == nullptr || bufferSize < sizeof(char)) return false;
+
+    // Read the character directly from the buffer.
+    value = buffer[0];
+
+    return true;
+}

@@ -41,5 +41,8 @@ public:
     static bool TryWriteBool(bool value, char* buffer, std::size_t bufferSize);
     static bool TryReadBool(const char* buffer, std::size_t bufferSize, bool& value);
 
+    static bool TryWriteChar(char value, char* buffer, std::size_t bufferSize);
+    static bool TryReadChar(const char* buffer, std::size_t bufferSize, char& value);
+
 
 };

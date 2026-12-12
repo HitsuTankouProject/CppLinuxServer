@@ -5,55 +5,45 @@
 
 int main()
 {
-    char buffer[1]{};
+    char buffer[sizeof(char)]{};
 
-    // Test writing both boolean values.
-    for (bool originalValue : {false, true})
+    for (int byteValue = 0; byteValue <= 255; byteValue++)
     {
-        if (!ByteSerializer::TryWriteBool(
+        char originalValue = static_cast<char>(byteValue);
+        char decodedValue = 0;
+
+        // Serialize the character.
+        if (!ByteSerializer::TryWriteChar(
             originalValue, buffer, sizeof(buffer)))
         {
-            std::cout << "Write Bool Failed!\n";
+            std::cout << "Write Char Failed!\n";
             return 1;
         }
 
-        if (buffer[0] != static_cast<char>(originalValue))
+        // Check the serialized byte value.
+        if (static_cast<std::uint8_t>(buffer[0]) != byteValue)
         {
             std::cout << "Incorrect Byte Value!\n";
             return 1;
         }
-    }
 
-    std::cout << "All Bool Write Tests Passed!\n";
-
-    // Test all 256 possible byte values.
-    for (int byteValue = 0; byteValue <= 255; byteValue++)
-    {
-        buffer[0] = static_cast<char>(byteValue);
-
-        bool decodedValue = false;
-        bool expectedSuccess = byteValue <= 1;
-
-        bool isSuccess = ByteSerializer::TryReadBool(
-            buffer, sizeof(buffer), decodedValue);
-
-        if (isSuccess != expectedSuccess)
+        // Deserialize the character.
+        if (!ByteSerializer::TryReadChar(
+            buffer, sizeof(buffer), decodedValue))
         {
-            std::cout << "Read Bool Failed: "
-                      << byteValue << '\n';
+            std::cout << "Read Char Failed!\n";
             return 1;
         }
 
-        if (isSuccess &&
-            decodedValue != static_cast<bool>(byteValue))
+        // Compare the original and decoded values.
+        if (originalValue != decodedValue)
         {
-            std::cout << "Incorrect Bool Value!\n";
+            std::cout << "Round-trip Test Failed!\n";
             return 1;
         }
     }
 
-    std::cout << "All 256 Bool Read Tests Passed!\n";
-    std::cout << "All Bool Tests Passed!\n";
+    std::cout << "All 256 Char Tests Passed!\n";
 
     return 0;
 }
