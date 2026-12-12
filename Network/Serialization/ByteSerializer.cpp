@@ -159,3 +159,71 @@ bool ByteSerializer::TryReadUInt64(const char* buffer, std::size_t bufferSize, s
 
     return true;
 }
+
+bool ByteSerializer::TryWriteInt8(std::int8_t value, char* buffer, std::size_t bufferSize)
+{
+    // the data didnt change any, so can use it as well
+    return TryWriteUInt8(static_cast<std::uint8_t>(value), buffer, bufferSize);
+}
+bool ByteSerializer::TryReadInt8(const char* buffer, std::size_t bufferSize, std::int8_t& value)
+{
+    // got the unsignedValue first
+    std::uint8_t unsignedValue = 0;
+    if (!TryReadUInt8(buffer, bufferSize, unsignedValue)) return false;
+    // then change the type
+    // the data are the same but the reading instruction different
+    value = static_cast<std::int8_t>(unsignedValue);
+
+    return true;
+}
+
+bool ByteSerializer::TryWriteInt16(std::int16_t value, char* buffer, std::size_t bufferSize)
+{
+    // the data didnt change any, so can use it as well
+    return TryWriteUInt16(static_cast<std::uint16_t>(value), buffer, bufferSize);
+}
+bool ByteSerializer::TryReadInt16(const char* buffer, std::size_t bufferSize, std::int16_t& value)
+{
+    // got the unsignedValue first
+    std::uint16_t unsignedValue = 0;
+    if (!TryReadUInt16(buffer, bufferSize, unsignedValue)) return false;
+    // then change the type
+    // the data are the same but the reading instruction different
+    value = static_cast<std::int16_t>(unsignedValue);
+
+    return true;
+}
+
+bool ByteSerializer::TryWriteInt32(std::int32_t value, char* buffer, std::size_t bufferSize)
+{
+    // the data didnt change any, so can use it as well
+    return TryWriteUInt32(static_cast<std::uint32_t>(value), buffer, bufferSize);
+}
+bool ByteSerializer::TryReadInt32(const char* buffer, std::size_t bufferSize, std::int32_t& value)
+{
+    // got the unsignedValue first
+    std::uint32_t unsignedValue = 0;
+    if (!TryReadUInt32(buffer, bufferSize, unsignedValue)) return false;
+    // then change the type
+    // the data are the same but the reading instruction different
+    value = static_cast<std::int32_t>(unsignedValue);
+
+    return true;
+}
+
+bool ByteSerializer::TryWriteInt64(std::int64_t value, char* buffer, std::size_t bufferSize)
+{
+    // the data didnt change any, so can use it as well
+    return TryWriteUInt64(static_cast<std::uint64_t>(value), buffer, bufferSize);
+}
+bool ByteSerializer::TryReadInt64(const char* buffer, std::size_t bufferSize, std::int64_t& value)
+{
+    // got the unsignedValue first
+    std::uint64_t unsignedValue = 0;
+    if (!TryReadUInt64(buffer, bufferSize, unsignedValue)) return false;
+    // then change the type
+    // the data are the same but the reading instruction different
+    value = static_cast<std::int64_t>(unsignedValue);
+
+    return true;
+}

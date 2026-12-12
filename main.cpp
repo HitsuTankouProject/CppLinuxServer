@@ -1,58 +1,137 @@
+#include <iostream>
+#include <cstdint>
+#include <limits>
 #include "Network/Serialization/ByteSerializer.h"
 
-#include <iostream>
-#include <array>
+template<typename T>
+bool TestValue(
+    T originalValue,
+    bool (*writeFunction)(T, char*, std::size_t),
+    bool (*readFunction)(const char*, std::size_t, T&))
+{
+    char buffer[sizeof(T)]{};
+    T decodedValue = 0;
+
+    if (!writeFunction(originalValue, buffer, sizeof(buffer)))
+    {
+        std::cout << "Serialization Failed: "
+                  << static_cast<std::int64_t>(originalValue)
+                  << '\n';
+
+        return false;
+    }
+
+    if (!readFunction(buffer, sizeof(buffer), decodedValue))
+    {
+        std::cout << "Deserialization Failed\n";
+        return false;
+    }
+
+    if (originalValue != decodedValue)
+    {
+        std::cout << "Round-trip Failed\n";
+
+        std::cout << "Original: "
+                  << static_cast<std::int64_t>(originalValue)
+                  << '\n';
+
+        std::cout << "Decoded: "
+                  << static_cast<std::int64_t>(decodedValue)
+                  << '\n';
+
+        return false;
+    }
+
+    return true;
+}
 
 int main()
 {
-    for (int testValue = 0; testValue <= 255; ++testValue)
+    // ==================== Int8 ====================
+
+    for (int i = -128; i <= 127; ++i)
     {
-        std::uint8_t originalValue = static_cast<std::uint8_t>(testValue);
-        std::uint8_t decodedValue = 0;
-
-        std::array<char, sizeof(std::uint8_t)> buffer{};
-
-        // Serialize the original value.
-        if (!ByteSerializer::TryWriteUInt8(
-            originalValue,
-            buffer.data(),
-            buffer.size()))
-        {
-            std::cerr << "Serialization Failed\n";
+        if (!TestValue(
+            static_cast<std::int8_t>(i),
+            ByteSerializer::TryWriteInt8,
+            ByteSerializer::TryReadInt8))
             return 1;
-        }
-
-        // Check the serialized byte.
-        if (static_cast<std::uint8_t>(buffer[0]) != originalValue)
-        {
-            std::cerr << "Serialized Byte Check Failed\n";
-            return 1;
-        }
-
-        // Deserialize the byte.
-        if (!ByteSerializer::TryReadUInt8(
-            buffer.data(),
-            buffer.size(),
-            decodedValue))
-        {
-            std::cerr << "Deserialization Failed\n";
-            return 1;
-        }
-
-        // Compare the original and decoded values.
-        if (originalValue != decodedValue)
-        {
-            std::cerr << "Round-trip Test Failed: "
-                      << testValue << '\n';
-            return 1;
-        }
-
-        std::cout << "Original: " << testValue
-                  << " | Decoded: " << static_cast<int>(decodedValue)
-                  << " | PASS\n";
     }
 
-    std::cout << "All 256 UInt8 Tests Passed\n";
+    std::cout << "All 256 Int8 Tests Passed!\n";
+
+    // ==================== Int16 ====================
+
+    for (std::int32_t i = -32768; i <= 32767; ++i)
+    {
+        if (!TestValue(
+            static_cast<std::int16_t>(i),
+            ByteSerializer::TryWriteInt16,
+            ByteSerializer::TryReadInt16))
+            return 1;
+    }
+
+    std::cout << "All 65536 Int16 Tests Passed!\n";
+
+    // ==================== Int32 ====================
+
+    const std::int32_t int32TestValues[] =
+    {
+        std::numeric_limits<std::int32_t>::min(),
+        -1000000,
+        -65536,
+        -256,
+        -1,
+        0,
+        1,
+        255,
+        256,
+        65536,
+        1000000,
+        std::numeric_limits<std::int32_t>::max()
+    };
+
+    for (const auto value : int32TestValues)
+    {
+        if (!TestValue(
+            value,
+            ByteSerializer::TryWriteInt32,
+            ByteSerializer::TryReadInt32))
+            return 1;
+    }
+
+    std::cout << "All Int32 Tests Passed!\n";
+
+    // ==================== Int64 ====================
+
+    const std::int64_t int64TestValues[] =
+    {
+        std::numeric_limits<std::int64_t>::min(),
+        -1000000000000LL,
+        -4294967296LL,
+        -65536,
+        -1,
+        0,
+        1,
+        65536,
+        4294967296LL,
+        1000000000000LL,
+        std::numeric_limits<std::int64_t>::max()
+    };
+
+    for (const auto value : int64TestValues)
+    {
+        if (!TestValue(
+            value,
+            ByteSerializer::TryWriteInt64,
+            ByteSerializer::TryReadInt64))
+            return 1;
+    }
+
+    std::cout << "All Int64 Tests Passed!\n";
+
+    std::cout << "--------------------------------\n";
+    std::cout << "All Signed Integer Tests Passed!\n";
 
     return 0;
 }
