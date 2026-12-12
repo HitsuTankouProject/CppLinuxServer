@@ -1,7 +1,7 @@
-#include "MessageHeaderSerializer.h"
+#include "MessageHeaderProtocol.h"
 
 
-bool MessageHeaderSerializer::TryWrite(const MessageHeader& header, PacketWriter& writer)
+bool MessageHeaderProtocol::TryWrite(const MessageHeader& header, PacketWriter& writer)
 {
     // Check if there is enough space for the entire header.
     if (writer.GetRemainingSize() < HeaderSize)return false;
@@ -10,7 +10,7 @@ bool MessageHeaderSerializer::TryWrite(const MessageHeader& header, PacketWriter
     return writer.TryWriteUInt16(header.messageId) && writer.TryWriteUInt16(header.messageSize);
 }
 
-bool MessageHeaderSerializer::TryRead(MessageHeader& header, PacketReader& reader)
+bool MessageHeaderProtocol::TryRead(MessageHeader& header, PacketReader& reader)
 {
     // Check if the entire header is available.
     if (reader.GetRemainingSize() < HeaderSize)return false;
@@ -24,4 +24,10 @@ bool MessageHeaderSerializer::TryRead(MessageHeader& header, PacketReader& reade
     header = decodedHeader;
 
     return true;
+}
+
+bool MessageHeaderProtocol::IsValidMessageSize(const MessageHeader& header, std::size_t remainingSize)
+{
+    // Check if enough data remains for the current message.
+    return header.messageSize <= remainingSize;
 }
