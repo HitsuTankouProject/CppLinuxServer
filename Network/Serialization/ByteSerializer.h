@@ -20,7 +20,6 @@ public:
     static bool TryWriteUInt64(std::uint64_t value, char* buffer,std::size_t bufferSize);
     static bool TryReadUInt64(const char* buffer, std::size_t bufferSize, std::uint64_t& value);
 
-
     static bool TryWriteInt8(std::int8_t value, char* buffer, std::size_t bufferSize);
     static bool TryReadInt8(const char* buffer, std::size_t bufferSize, std::int8_t& value);
 
@@ -38,5 +37,9 @@ public:
 
     static bool TryWriteDouble(double value, char* buffer, std::size_t bufferSize);
     static bool TryReadDouble(const char* buffer, std::size_t bufferSize, double& value);
+
+    static bool TryWriteBool(bool value, char* buffer, std::size_t bufferSize);
+    static bool TryReadBool(const char* buffer, std::size_t bufferSize, bool& value);
+
 
 };

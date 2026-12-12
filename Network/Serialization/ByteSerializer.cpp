@@ -271,3 +271,30 @@ bool ByteSerializer::TryReadDouble(const char* buffer, std::size_t bufferSize, d
 
     return true;
 }
+
+// bool can use 1 bit only
+// but the Socket and buffer need at least 1 byte(8 bits) 
+bool ByteSerializer::TryWriteBool(bool value, char* buffer, std::size_t bufferSize)
+{
+    // Convert the boolean value to 0 or 1.
+    std::uint8_t unsignedValue = value ? 1 : 0;
+
+    return TryWriteUInt8(unsignedValue, buffer, bufferSize);
+}
+
+bool ByteSerializer::TryReadBool(const char* buffer, std::size_t bufferSize, bool& value)
+{
+    std::uint8_t unsignedValue = 0;
+
+    if (!TryReadUInt8(buffer, bufferSize, unsignedValue))
+        return false;
+
+    // Reject invalid boolean values.
+    // to prevent the data not a bool, should only be 1 or 0
+    if (unsignedValue > 1) return false;
+
+    // Convert the unsigned value back to a boolean.
+    value = static_cast<bool>(unsignedValue);
+
+    return true;
+}
