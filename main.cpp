@@ -1,111 +1,98 @@
 #include <iostream>
-#include <array>
 #include <cstdint>
+#include <limits>
 
 #include "Network/Protocol/PacketHeader.h"
 #include "Network/Protocol/PacketHeaderSerializer.h"
+#include "Network/Protocol/PacketHeaderValidator.h"
 
 int main()
 {
     constexpr std::size_t headerSize =
         PacketHeaderSerializer::HeaderSize;
 
-    std::array<char, headerSize> buffer{};
-
-    const PacketHeader originalHeader
-    {
-        100, 3, 1, 20
-    };
-
     // ================================
-    // Serialization Test
+    // Valid Header Test
     // ================================
 
-    PacketWriter writer(buffer.data(), buffer.size());
+    PacketHeader header{100, 3, 1, 20};
 
-    if (!PacketHeaderSerializer::TryWrite(
-            originalHeader, writer))
+    if (!PacketHeaderValidator::IsValidHeader(header))
         return 1;
 
-    if (writer.GetWrittenSize() != headerSize ||
-        writer.GetRemainingSize() != 0)
+    std::cout << "Valid Header Test Passed!\n";
+
+    // ================================
+    // Zero Total Send Count Test
+    // ================================
+
+    header = {100, 0, 1, 20};
+
+    if (PacketHeaderValidator::IsValidHeader(header))
         return 1;
 
-    std::cout << "Header Serialization Test Passed!\n";
+    std::cout << "Zero Total Send Count Test Passed!\n";
 
-    // Verify the serialized byte sequence.
-    const std::array<std::uint8_t, headerSize> expectedBytes
-    {
-        0x00, 0x00, 0x00, 0x64,
-        0x03,
-        0x01,
-        0x00, 0x14
-    };
+    // ================================
+    // Zero Send Index Test
+    // ================================
 
-    for (std::size_t i = 0; i < headerSize; i++)
+    header = {100, 3, 0, 20};
+
+    if (PacketHeaderValidator::IsValidHeader(header))
+        return 1;
+
+    std::cout << "Zero Send Index Test Passed!\n";
+
+    // ================================
+    // Invalid Send Index Test
+    // ================================
+
+    header = {100, 3, 4, 20};
+
+    if (PacketHeaderValidator::IsValidHeader(header))
+        return 1;
+
+    std::cout << "Invalid Send Index Test Passed!\n";
+
+    // ================================
+    // All Send Count / Index Combinations
+    // ================================
+
+    for (int totalCount = 0; totalCount <= 255; totalCount++)
     {
-        if (static_cast<std::uint8_t>(buffer[i]) !=
-            expectedBytes[i])
-            return 1;
+        for (int sendIndex = 0; sendIndex <= 255; sendIndex++)
+        {
+            header.totalSendCount =
+                static_cast<std::uint8_t>(totalCount);
+
+            header.currentSendIndex =
+                static_cast<std::uint8_t>(sendIndex);
+
+            const bool expectedResult =
+                totalCount > 0 &&
+                sendIndex > 0 &&
+                sendIndex <= totalCount;
+
+            if (PacketHeaderValidator::IsValidHeader(header)
+                != expectedResult)
+                return 1;
+        }
     }
 
-    std::cout << "Serialized Bytes Test Passed!\n";
+    std::cout << "All 65536 Header Combinations Passed!\n";
 
     // ================================
-    // Deserialization Test
+    // Valid Packet Size Test
     // ================================
 
-    PacketReader reader(
-        buffer.data(), writer.GetWrittenSize());
+    header = {100, 3, 1, 20};
 
-    PacketHeader decodedHeader{};
-
-    if (!PacketHeaderSerializer::TryRead(
-            decodedHeader, reader))
+    if (!PacketHeaderValidator::IsValidPacketSize(
+            header, headerSize + 20))
         return 1;
 
-    if (decodedHeader.sequenceNumber !=
-            originalHeader.sequenceNumber ||
-        decodedHeader.totalSendCount !=
-            originalHeader.totalSendCount ||
-        decodedHeader.currentSendIndex !=
-            originalHeader.currentSendIndex ||
-        decodedHeader.payloadSize !=
-            originalHeader.payloadSize)
-        return 1;
-
-    std::cout << "Header Deserialization Test Passed!\n";
-
-    if (reader.GetReadSize() != headerSize ||
-        reader.GetRemainingSize() != 0)
-        return 1;
-
-    std::cout << "Final Offset Test Passed!\n";
-
-    // ================================
-    // Insufficient Buffer Test
-    // ================================
-
-    for (std::size_t i = 0; i < headerSize; i++)
-    {
-        std::array<char, headerSize> smallBuffer{};
-        smallBuffer.fill(static_cast<char>(0xAA));
-
-        const auto originalBuffer = smallBuffer;
-
-        PacketWriter smallWriter(smallBuffer.data(), i);
-
-        if (PacketHeaderSerializer::TryWrite(
-                originalHeader, smallWriter))
-            return 1;
-
-        if (smallWriter.GetWrittenSize() != 0 ||
-            smallWriter.GetRemainingSize() != i ||
-            smallBuffer != originalBuffer)
-            return 1;
-    }
-
-    std::cout << "Insufficient Write Buffer Test Passed!\n";
+    std::cout << "Valid Packet Size Test Passed!\n";
 
     // ================================
     // Incomplete Header Test
@@ -113,96 +100,83 @@ int main()
 
     for (std::size_t i = 0; i < headerSize; i++)
     {
-        PacketReader incompleteReader(buffer.data(), i);
-
-        PacketHeader targetHeader
-        {
-            999, 5, 2, 50
-        };
-
-        if (PacketHeaderSerializer::TryRead(
-                targetHeader, incompleteReader))
-            return 1;
-
-        if (incompleteReader.GetReadSize() != 0 ||
-            incompleteReader.GetRemainingSize() != i ||
-            targetHeader.sequenceNumber != 999 ||
-            targetHeader.totalSendCount != 5 ||
-            targetHeader.currentSendIndex != 2 ||
-            targetHeader.payloadSize != 50)
+        if (PacketHeaderValidator::IsValidPacketSize(header, i))
             return 1;
     }
 
     std::cout << "Incomplete Header Test Passed!\n";
 
     // ================================
-    // Null Buffer Test
+    // Incomplete Payload Test
     // ================================
 
-    PacketWriter nullWriter(nullptr, headerSize);
-    PacketReader nullReader(nullptr, headerSize);
-
-    PacketHeader targetHeader
+    for (std::size_t i = 0; i < header.payloadSize; i++)
     {
-        999, 5, 2, 50
-    };
+        if (PacketHeaderValidator::IsValidPacketSize(
+                header, headerSize + i))
+            return 1;
+    }
 
-    if (PacketHeaderSerializer::TryWrite(
-            originalHeader, nullWriter) ||
-        PacketHeaderSerializer::TryRead(
-            targetHeader, nullReader))
-        return 1;
-
-    if (nullWriter.GetWrittenSize() != 0 ||
-        nullReader.GetReadSize() != 0 ||
-        targetHeader.sequenceNumber != 999 ||
-        targetHeader.totalSendCount != 5 ||
-        targetHeader.currentSendIndex != 2 ||
-        targetHeader.payloadSize != 50)
-        return 1;
-
-    std::cout << "Null Buffer Test Passed!\n";
+    std::cout << "Incomplete Payload Test Passed!\n";
 
     // ================================
-    // Non-zero Offset Test
+    // Extra Payload Test
     // ================================
 
-    std::array<char, headerSize + 2> offsetBuffer{};
-
-    PacketWriter offsetWriter(
-        offsetBuffer.data(), offsetBuffer.size());
-
-    if (!offsetWriter.TryWriteUInt16(0x1234) ||
-        !PacketHeaderSerializer::TryWrite(
-            originalHeader, offsetWriter))
+    if (PacketHeaderValidator::IsValidPacketSize(
+            header, headerSize + 21))
         return 1;
 
-    if (offsetWriter.GetWrittenSize() != headerSize + 2)
+    std::cout << "Extra Payload Test Passed!\n";
+
+    // ================================
+    // Empty Payload Test
+    // ================================
+
+    header = {0, 1, 1, 0};
+
+    if (!PacketHeaderValidator::IsValidHeader(header) ||
+        !PacketHeaderValidator::IsValidPacketSize(
+            header, headerSize))
         return 1;
 
-    PacketReader offsetReader(
-        offsetBuffer.data(), offsetWriter.GetWrittenSize());
-
-    std::uint16_t prefixValue = 0;
-
-    if (!offsetReader.TryReadUInt16(prefixValue) ||
-        prefixValue != 0x1234 ||
-        !PacketHeaderSerializer::TryRead(
-            targetHeader, offsetReader))
+    if (PacketHeaderValidator::IsValidPacketSize(
+            header, headerSize + 1))
         return 1;
 
-    if (offsetReader.GetReadSize() != headerSize + 2 ||
-        offsetReader.GetRemainingSize() != 0 ||
-        targetHeader.sequenceNumber != 100 ||
-        targetHeader.totalSendCount != 3 ||
-        targetHeader.currentSendIndex != 1 ||
-        targetHeader.payloadSize != 20)
+    std::cout << "Empty Payload Test Passed!\n";
+
+    // ================================
+    // Maximum Payload Size Test
+    // ================================
+
+    constexpr std::uint16_t maxPayloadSize =
+        std::numeric_limits<std::uint16_t>::max();
+
+    header = {100, 1, 1, maxPayloadSize};
+
+    if (!PacketHeaderValidator::IsValidPacketSize(
+            header, headerSize + maxPayloadSize))
         return 1;
 
-    std::cout << "Non-zero Offset Test Passed!\n";
+    if (PacketHeaderValidator::IsValidPacketSize(
+            header, headerSize + maxPayloadSize + 1))
+        return 1;
+
+    std::cout << "Maximum Payload Size Test Passed!\n";
+
+    // ================================
+    // Maximum Received Size Test
+    // ================================
+
+    if (PacketHeaderValidator::IsValidPacketSize(
+            header, std::numeric_limits<std::size_t>::max()))
+        return 1;
+
+    std::cout << "Maximum Received Size Test Passed!\n";
 
     std::cout << "--------------------------------\n";
-    std::cout << "All PacketHeaderSerializer Tests Passed!\n";
+    std::cout << "All PacketHeaderValidator Tests Passed!\n";
 
     return 0;
 }
