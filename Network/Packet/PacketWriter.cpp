@@ -1,5 +1,6 @@
 #include "PacketWriter.h"
 #include "../Serialization/ByteSerializer.h"
+#include <cstring>
 
 PacketWriter::PacketWriter(char* buffer, std::size_t bufferSize)
     : buffer(buffer), bufferSize(bufferSize)
@@ -20,6 +21,29 @@ std::size_t PacketWriter::GetRemainingSize() const
 void PacketWriter::Reset()
 {
     offset = 0;
+}
+
+bool PacketWriter::TryWriteBytes(const char* data, std::size_t dataSize)
+{
+    // Check if the destination buffer is valid.
+    if (buffer == nullptr) return false;
+
+    // Check if there is enough remaining space.
+    if (dataSize > GetRemainingSize()) return false;
+
+    // Allow empty data.
+    if (dataSize == 0) return true;
+
+    // Check if the source data is valid.
+    if (data == nullptr) return false;
+
+    // Copy the raw bytes into the buffer.
+    std::memmove(buffer + offset, data, dataSize);
+
+    // Advance the offset after a successful write.
+    offset += dataSize;
+
+    return true;
 }
 
 bool PacketWriter::TryWriteUInt8(std::uint8_t value)

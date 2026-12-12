@@ -1,5 +1,6 @@
 #include "PacketReader.h"
 #include "../Serialization/ByteSerializer.h"
+#include <cstring>
 
 // bufferSize is more like the data size
 PacketReader::PacketReader(const char* buffer, std::size_t bufferSize)
@@ -20,6 +21,29 @@ std::size_t PacketReader::GetRemainingSize() const
 void PacketReader::Reset()
 {
     offset = 0;
+}
+
+bool PacketReader::TryReadBytes(char* data, std::size_t dataSize)
+{
+    // Check if the source buffer is valid.
+    if (buffer == nullptr) return false;
+
+    // Check if enough data remains in the buffer.
+    if (dataSize > GetRemainingSize()) return false;
+
+    // Allow empty data.
+    if (dataSize == 0) return true;
+
+    // Check if the destination buffer is valid.
+    if (data == nullptr) return false;
+
+    // Copy the raw bytes into the destination buffer.
+    std::memmove(data, buffer + offset, dataSize);
+
+    // Advance the offset after a successful read.
+    offset += dataSize;
+
+    return true;
 }
 
 bool PacketReader::TryReadUInt8(std::uint8_t& value)

@@ -14,6 +14,8 @@ public:
 
     void Reset();
 
+    bool TryWriteBytes(const char* data, std::size_t dataSize);
+
     bool TryWriteUInt8(std::uint8_t value);
     bool TryWriteUInt16(std::uint16_t value);
     bool TryWriteUInt32(std::uint32_t value);

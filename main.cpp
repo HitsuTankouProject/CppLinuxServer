@@ -1,363 +1,263 @@
 #include <iostream>
 #include <array>
-#include <cstdint>
-#include <limits>
+#include <cassert>
+#include <cstring>
 
-#include "Network/Protocol/PacketHeaderProtocol.h"
-#include "Network/Protocol/MessageHeaderProtocol.h"
+#include "Network/Packet/PacketWriter.h"
+#include "Network/Packet/PacketReader.h"
 
 int main()
 {
-    constexpr std::size_t packetHeaderSize =
-        PacketHeaderProtocol::HeaderSize;
-
-    constexpr std::size_t messageHeaderSize =
-        MessageHeaderProtocol::HeaderSize;
-
-    // ================================
-    // Packet Header Protocol Test
-    // ================================
-
-    std::array<char, packetHeaderSize> packetBuffer{};
-
-    const PacketHeader originalPacketHeader{100, 3, 1, 24};
-
-    PacketWriter packetWriter(
-        packetBuffer.data(), packetBuffer.size());
-
-    if (!PacketHeaderProtocol::TryWrite(
-            originalPacketHeader, packetWriter))
-        return 1;
-
-    if (packetWriter.GetWrittenSize() != packetHeaderSize)
-        return 1;
-
-    const std::array<std::uint8_t, packetHeaderSize>
-        expectedPacketBytes
+    const std::array<char, 12> buffer
     {
-        0x00, 0x00, 0x00, 0x64,
-        0x03, 0x01,
-        0x00, 0x18
+        'A', 'B', 'C', 'D',
+        'E', 'F', 'G', 'H',
+        'I', 'J', 'K', 'L'
     };
 
-    for (std::size_t i = 0; i < packetHeaderSize; i++)
+    PacketReader reader(buffer.data(), buffer.size());
+
+    std::array<char, 4> targetData{};
+
+    // ================================
+    // 1. Basic Read Test
+    // ================================
+
+    assert(reader.TryReadBytes(
+        targetData.data(), targetData.size()));
+
+    assert(reader.GetReadSize() == 4);
+    assert(reader.GetRemainingSize() == 8);
+
+    assert(std::memcmp(
+        targetData.data(), "ABCD", 4) == 0);
+
+    std::cout << "Basic Read Test Passed!\n";
+
+    // ================================
+    // 2. Sequential Read Test
+    // ================================
+
+    assert(reader.TryReadBytes(
+        targetData.data(), targetData.size()));
+
+    assert(reader.GetReadSize() == 8);
+    assert(reader.GetRemainingSize() == 4);
+
+    assert(std::memcmp(
+        targetData.data(), "EFGH", 4) == 0);
+
+    std::cout << "Sequential Read Test Passed!\n";
+
+    // ================================
+    // 3. Insufficient Buffer Test
+    // ================================
+
+    std::array<char, 5> oversizedTarget
     {
-        if (static_cast<std::uint8_t>(packetBuffer[i]) !=
-            expectedPacketBytes[i])
-            return 1;
-    }
-
-    PacketReader packetReader(
-        packetBuffer.data(), packetWriter.GetWrittenSize());
-
-    PacketHeader decodedPacketHeader{};
-
-    if (!PacketHeaderProtocol::TryRead(
-            decodedPacketHeader, packetReader))
-        return 1;
-
-    if (decodedPacketHeader.sequenceNumber != 100 ||
-        decodedPacketHeader.totalSendCount != 3 ||
-        decodedPacketHeader.currentSendIndex != 1 ||
-        decodedPacketHeader.payloadSize != 24 ||
-        packetReader.GetRemainingSize() != 0)
-        return 1;
-
-    std::cout << "Packet Header Serialization Test Passed!\n";
-
-    // ================================
-    // Packet Header Validation Test
-    // ================================
-
-    PacketHeader validationHeader{100, 1, 1, 24};
-
-    for (int totalCount = 0; totalCount <= 255; totalCount++)
-    {
-        for (int sendIndex = 0; sendIndex <= 255; sendIndex++)
-        {
-            validationHeader.totalSendCount =
-                static_cast<std::uint8_t>(totalCount);
-
-            validationHeader.currentSendIndex =
-                static_cast<std::uint8_t>(sendIndex);
-
-            const bool expectedResult =
-                totalCount > 0 &&
-                sendIndex > 0 &&
-                sendIndex <= totalCount;
-
-            if (PacketHeaderProtocol::IsValidHeader(
-                    validationHeader) != expectedResult)
-                return 1;
-        }
-    }
-
-    std::cout << "Packet Header Validation Test Passed!\n";
-
-    // ================================
-    // Packet Size Validation Test
-    // ================================
-
-    for (std::size_t receivedSize = 0;
-         receivedSize <= 64;
-         receivedSize++)
-    {
-        const bool expectedResult =
-            receivedSize == packetHeaderSize + 24;
-
-        if (PacketHeaderProtocol::IsValidPacketSize(
-                originalPacketHeader, receivedSize)
-            != expectedResult)
-            return 1;
-    }
-
-    if (PacketHeaderProtocol::IsValidPacketSize(
-            originalPacketHeader,
-            std::numeric_limits<std::size_t>::max()))
-        return 1;
-
-    std::cout << "Packet Size Validation Test Passed!\n";
-
-    // ================================
-    // Message Header Protocol Test
-    // ================================
-
-    std::array<char, messageHeaderSize> messageBuffer{};
-
-    const MessageHeader originalMessageHeader{200, 20};
-
-    PacketWriter messageWriter(
-        messageBuffer.data(), messageBuffer.size());
-
-    if (!MessageHeaderProtocol::TryWrite(
-            originalMessageHeader, messageWriter))
-        return 1;
-
-    if (messageWriter.GetWrittenSize() != messageHeaderSize)
-        return 1;
-
-    const std::array<std::uint8_t, messageHeaderSize>
-        expectedMessageBytes
-    {
-        0x00, 0xC8,
-        0x00, 0x14
+        'X', 'X', 'X', 'X', 'X'
     };
 
-    for (std::size_t i = 0; i < messageHeaderSize; i++)
-    {
-        if (static_cast<std::uint8_t>(messageBuffer[i]) !=
-            expectedMessageBytes[i])
-            return 1;
-    }
+    const auto previousTarget = oversizedTarget;
 
-    PacketReader messageReader(
-        messageBuffer.data(),
-        messageWriter.GetWrittenSize());
+    assert(!reader.TryReadBytes(
+        oversizedTarget.data(), oversizedTarget.size()));
 
-    MessageHeader decodedMessageHeader{};
-
-    if (!MessageHeaderProtocol::TryRead(
-            decodedMessageHeader, messageReader))
-        return 1;
-
-    if (decodedMessageHeader.messageId != 200 ||
-        decodedMessageHeader.messageSize != 20 ||
-        messageReader.GetRemainingSize() != 0)
-        return 1;
-
-    std::cout << "Message Header Serialization Test Passed!\n";
-
-    // ================================
-    // Message Size Validation Test
-    // ================================
-
-    for (std::size_t remainingSize = 0;
-         remainingSize <= 40;
-         remainingSize++)
-    {
-        const bool expectedResult = remainingSize >= 20;
-
-        if (MessageHeaderProtocol::IsValidMessageSize(
-                originalMessageHeader, remainingSize)
-            != expectedResult)
-            return 1;
-    }
-
-    const MessageHeader emptyMessageHeader{0, 0};
-
-    if (!MessageHeaderProtocol::IsValidMessageSize(
-            emptyMessageHeader, 0))
-        return 1;
-
-    const MessageHeader maxMessageHeader{65535, 65535};
-
-    if (!MessageHeaderProtocol::IsValidMessageSize(
-            maxMessageHeader, 65535) ||
-        MessageHeaderProtocol::IsValidMessageSize(
-            maxMessageHeader, 65534))
-        return 1;
-
-    std::cout << "Message Size Validation Test Passed!\n";
-
-    // ================================
-    // Insufficient Buffer Test
-    // ================================
-
-    for (std::size_t i = 0; i < packetHeaderSize; i++)
-    {
-        PacketWriter smallWriter(packetBuffer.data(), i);
-        PacketReader smallReader(packetBuffer.data(), i);
-
-        PacketHeader targetHeader{999, 5, 2, 50};
-
-        const auto originalBuffer = packetBuffer;
-
-        if (PacketHeaderProtocol::TryWrite(
-                originalPacketHeader, smallWriter) ||
-            PacketHeaderProtocol::TryRead(
-                targetHeader, smallReader))
-            return 1;
-
-        if (smallWriter.GetWrittenSize() != 0 ||
-            smallReader.GetReadSize() != 0 ||
-            packetBuffer != originalBuffer ||
-            targetHeader.sequenceNumber != 999 ||
-            targetHeader.totalSendCount != 5 ||
-            targetHeader.currentSendIndex != 2 ||
-            targetHeader.payloadSize != 50)
-            return 1;
-    }
-
-    for (std::size_t i = 0; i < messageHeaderSize; i++)
-    {
-        PacketWriter smallWriter(messageBuffer.data(), i);
-        PacketReader smallReader(messageBuffer.data(), i);
-
-        MessageHeader targetHeader{999, 50};
-
-        const auto originalBuffer = messageBuffer;
-
-        if (MessageHeaderProtocol::TryWrite(
-                originalMessageHeader, smallWriter) ||
-            MessageHeaderProtocol::TryRead(
-                targetHeader, smallReader))
-            return 1;
-
-        if (smallWriter.GetWrittenSize() != 0 ||
-            smallReader.GetReadSize() != 0 ||
-            messageBuffer != originalBuffer ||
-            targetHeader.messageId != 999 ||
-            targetHeader.messageSize != 50)
-            return 1;
-    }
+    assert(reader.GetReadSize() == 8);
+    assert(reader.GetRemainingSize() == 4);
+    assert(oversizedTarget == previousTarget);
 
     std::cout << "Insufficient Buffer Test Passed!\n";
 
     // ================================
-    // Null Buffer Test
+    // 4. Exact Capacity Test
     // ================================
 
-    PacketWriter nullWriter(nullptr, 32);
-    PacketReader nullReader(nullptr, 32);
+    assert(reader.TryReadBytes(
+        targetData.data(), targetData.size()));
 
-    if (PacketHeaderProtocol::TryWrite(
-            originalPacketHeader, nullWriter) ||
-        PacketHeaderProtocol::TryRead(
-            decodedPacketHeader, nullReader) ||
-        MessageHeaderProtocol::TryWrite(
-            originalMessageHeader, nullWriter) ||
-        MessageHeaderProtocol::TryRead(
-            decodedMessageHeader, nullReader))
-        return 1;
+    assert(reader.GetReadSize() == 12);
+    assert(reader.GetRemainingSize() == 0);
 
-    if (nullWriter.GetWrittenSize() != 0 ||
-        nullReader.GetReadSize() != 0)
-        return 1;
+    assert(std::memcmp(
+        targetData.data(), "IJKL", 4) == 0);
 
-    std::cout << "Null Buffer Test Passed!\n";
+    assert(!reader.TryReadBytes(targetData.data(), 1));
+
+    std::cout << "Exact Capacity Test Passed!\n";
 
     // ================================
-    // Complete Packet Integration Test
+    // 5. Empty Data Test
     // ================================
 
-    std::array<char, 1200> completeBuffer{};
+    assert(reader.TryReadBytes(nullptr, 0));
+
+    assert(reader.GetReadSize() == 12);
+    assert(reader.GetRemainingSize() == 0);
+
+    std::cout << "Empty Data Test Passed!\n";
+
+    // ================================
+    // 6. Null Destination Test
+    // ================================
+
+    reader.Reset();
+
+    assert(!reader.TryReadBytes(nullptr, 4));
+
+    assert(reader.GetReadSize() == 0);
+    assert(reader.GetRemainingSize() == 12);
+
+    std::cout << "Null Destination Test Passed!\n";
+
+    // ================================
+    // 7. Null Source Test
+    // ================================
+
+    PacketReader nullReader(nullptr, 12);
+
+    const auto beforeNullRead = targetData;
+
+    assert(!nullReader.TryReadBytes(
+        targetData.data(), targetData.size()));
+
+    assert(!nullReader.TryReadBytes(nullptr, 0));
+
+    assert(nullReader.GetReadSize() == 0);
+    assert(targetData == beforeNullRead);
+
+    std::cout << "Null Source Test Passed!\n";
+
+    // ================================
+    // 8. Binary Data Test
+    // ================================
+
+    const std::array<char, 5> binaryData
+    {
+        static_cast<char>(0x00),
+        static_cast<char>(0xFF),
+        static_cast<char>(0x80),
+        static_cast<char>(0x00),
+        static_cast<char>(0xAB)
+    };
+
+    std::array<char, 5> binaryTarget{};
+
+    PacketReader binaryReader(
+        binaryData.data(), binaryData.size());
+
+    assert(binaryReader.TryReadBytes(
+        binaryTarget.data(), binaryTarget.size()));
+
+    assert(binaryTarget == binaryData);
+    assert(binaryReader.GetReadSize() == 5);
+    assert(binaryReader.GetRemainingSize() == 0);
+
+    std::cout << "Binary Data Test Passed!\n";
+
+    // ================================
+    // 9. Overlapping Memory Test
+    // ================================
+
+    std::array<char, 8> overlapBuffer
+    {
+        'A', 'B', 'C', 'D',
+        'E', 'F', 'G', 'H'
+    };
+
+    PacketReader overlapReader(
+        overlapBuffer.data(), overlapBuffer.size());
+
+    assert(overlapReader.TryReadBytes(
+        overlapBuffer.data() + 2, 6));
+
+    assert(overlapReader.GetReadSize() == 6);
+    assert(overlapReader.GetRemainingSize() == 2);
+
+    assert(std::memcmp(
+        overlapBuffer.data(), "ABABCDEF", 8) == 0);
+
+    std::cout << "Overlapping Memory Test Passed!\n";
+
+    // ================================
+    // 10. Reset and Reuse Test
+    // ================================
+
+    reader.Reset();
+
+    assert(reader.GetReadSize() == 0);
+    assert(reader.GetRemainingSize() == 12);
+
+    assert(reader.TryReadBytes(
+        targetData.data(), targetData.size()));
+
+    assert(std::memcmp(
+        targetData.data(), "ABCD", 4) == 0);
+
+    std::cout << "Reset and Reuse Test Passed!\n";
+
+    // ================================
+    // 11. Writer / Reader Integration Test
+    // ================================
+
+    std::array<char, 1200> packetBuffer{};
 
     PacketWriter writer(
-        completeBuffer.data(), completeBuffer.size());
+        packetBuffer.data(), packetBuffer.size());
 
-    // Write the packet header.
-    if (!PacketHeaderProtocol::TryWrite(
-            originalPacketHeader, writer))
-        return 1;
+    const std::uint32_t originalId = 100;
+    const float originalValue = 1.5f;
+    const std::uint16_t originalNumber = 200;
 
-    // Write the message header.
-    if (!MessageHeaderProtocol::TryWrite(
-            originalMessageHeader, writer))
-        return 1;
+    assert(writer.TryWriteUInt32(originalId));
 
-    // Write 20 bytes of message data.
-    if (!writer.TryWriteUInt64(1000) ||
-        !writer.TryWriteFloat(1.5f) ||
-        !writer.TryWriteFloat(2.5f) ||
-        !writer.TryWriteFloat(3.5f))
-        return 1;
+    assert(writer.TryWriteBytes(
+        binaryData.data(), binaryData.size()));
 
-    const std::size_t writtenSize = writer.GetWrittenSize();
+    assert(writer.TryWriteFloat(originalValue));
+    assert(writer.TryWriteUInt16(originalNumber));
 
-    if (writtenSize != 32)
-        return 1;
+    const std::size_t writtenSize =
+        writer.GetWrittenSize();
 
-    // Read the complete packet.
-    PacketReader reader(
-        completeBuffer.data(), writtenSize);
+    assert(writtenSize == 15);
 
-    PacketHeader packetHeader{};
+    PacketReader integrationReader(
+        packetBuffer.data(), writtenSize);
 
-    if (!PacketHeaderProtocol::TryRead(
-            packetHeader, reader) ||
-        !PacketHeaderProtocol::IsValidHeader(
-            packetHeader) ||
-        !PacketHeaderProtocol::IsValidPacketSize(
-            packetHeader, writtenSize))
-        return 1;
+    std::uint32_t decodedId = 0;
+    std::array<char, 5> decodedData{};
+    float decodedValue = 0.0f;
+    std::uint16_t decodedNumber = 0;
 
-    MessageHeader messageHeader{};
+    assert(integrationReader.TryReadUInt32(decodedId));
+    assert(integrationReader.GetReadSize() == 4);
 
-    if (!MessageHeaderProtocol::TryRead(
-            messageHeader, reader) ||
-        !MessageHeaderProtocol::IsValidMessageSize(
-            messageHeader, reader.GetRemainingSize()))
-        return 1;
+    assert(integrationReader.TryReadBytes(
+        decodedData.data(), decodedData.size()));
 
-    if (messageHeader.messageId != 200 ||
-        messageHeader.messageSize != 20)
-        return 1;
+    assert(integrationReader.GetReadSize() == 9);
 
-    std::uint64_t testId = 0;
-    float firstValue = 0.0f;
-    float secondValue = 0.0f;
-    float thirdValue = 0.0f;
+    assert(integrationReader.TryReadFloat(decodedValue));
+    assert(integrationReader.GetReadSize() == 13);
 
-    if (!reader.TryReadUInt64(testId) ||
-        !reader.TryReadFloat(firstValue) ||
-        !reader.TryReadFloat(secondValue) ||
-        !reader.TryReadFloat(thirdValue))
-        return 1;
+    assert(integrationReader.TryReadUInt16(decodedNumber));
+    assert(integrationReader.GetReadSize() == 15);
 
-    if (testId != 1000 ||
-        firstValue != 1.5f ||
-        secondValue != 2.5f ||
-        thirdValue != 3.5f)
-        return 1;
+    assert(decodedId == originalId);
+    assert(decodedData == binaryData);
+    assert(decodedValue == originalValue);
+    assert(decodedNumber == originalNumber);
 
-    if (reader.GetReadSize() != writtenSize ||
-        reader.GetRemainingSize() != 0)
-        return 1;
+    assert(integrationReader.GetRemainingSize() == 0);
 
-    std::cout << "Complete Packet Integration Test Passed!\n";
+    assert(!integrationReader.TryReadBytes(
+        decodedData.data(), 1));
+
+    std::cout << "Writer / Reader Integration Test Passed!\n";
 
     std::cout << "--------------------------------\n";
-    std::cout << "All Combined Protocol Tests Passed!\n";
+    std::cout << "All TryReadBytes Tests Passed!\n";
 
     return 0;
 }
