@@ -36,5 +36,7 @@ public:
     static bool TryWriteFloat(float value, char* buffer, std::size_t bufferSize);
     static bool TryReadFloat(const char* buffer, std::size_t bufferSize, float& value);
 
+    static bool TryWriteDouble(double value, char* buffer, std::size_t bufferSize);
+    static bool TryReadDouble(const char* buffer, std::size_t bufferSize, double& value);
 
 };

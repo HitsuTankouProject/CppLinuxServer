@@ -252,3 +252,22 @@ bool ByteSerializer::TryReadFloat(const char* buffer, std::size_t bufferSize, fl
     value = std::bit_cast<float>(unsignedValue);
     return true;
 }
+
+// different of the float and double
+// double is 64 bits
+// double's Exponent = 11 bits, Fraction = 52 bit
+bool ByteSerializer::TryWriteDouble(double value, char* buffer, std::size_t bufferSize)
+{
+    std::uint64_t unsignedValue = std::bit_cast<std::uint64_t>(value);
+
+    // Serialize the bit pattern in big-endian byte order.
+    return TryWriteUInt64(unsignedValue, buffer, bufferSize);
+}
+bool ByteSerializer::TryReadDouble(const char* buffer, std::size_t bufferSize, double& value)
+{
+    std::uint64_t unsignedValue = 0;
+    if (!TryReadUInt64(buffer, bufferSize, unsignedValue)) return false;
+    value = std::bit_cast<double>(unsignedValue);
+
+    return true;
+}

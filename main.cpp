@@ -6,21 +6,21 @@
 
 #include "Network/Serialization/ByteSerializer.h"
 
-bool TestFloat(float originalValue)
+bool TestDouble(double originalValue)
 {
-    char buffer[sizeof(float)]{};
-    float decodedValue = 0.0f;
+    char buffer[sizeof(double)]{};
+    double decodedValue = 0.0;
 
-    // Serialize the float value.
-    if (!ByteSerializer::TryWriteFloat(
+    // Serialize the double value.
+    if (!ByteSerializer::TryWriteDouble(
         originalValue, buffer, sizeof(buffer)))
     {
         std::cout << "Serialization Failed!\n";
         return false;
     }
 
-    // Deserialize the float value.
-    if (!ByteSerializer::TryReadFloat(
+    // Deserialize the double value.
+    if (!ByteSerializer::TryReadDouble(
         buffer, sizeof(buffer), decodedValue))
     {
         std::cout << "Deserialization Failed!\n";
@@ -29,9 +29,10 @@ bool TestFloat(float originalValue)
 
     // Compare the original and decoded bit patterns.
     bool isSuccess =
-        std::bit_cast<std::uint32_t>(originalValue) ==
-        std::bit_cast<std::uint32_t>(decodedValue);
+        std::bit_cast<std::uint64_t>(originalValue) ==
+        std::bit_cast<std::uint64_t>(decodedValue);
 
+    std::cout << std::setprecision(17);
     std::cout << "Original Value: " << originalValue << '\n';
 
     std::cout << "Serialized Bytes: ";
@@ -60,33 +61,33 @@ bool TestFloat(float originalValue)
 
 int main()
 {
-    const float testValues[] =
+    const double testValues[] =
     {
-        0.0f,
-        -0.0f,
-        1.0f,
-        -1.0f,
-        1.5f,
-        -1.5f,
-        0.1f,
-        123.456f,
-        -123.456f,
-        std::numeric_limits<float>::max(),
-        std::numeric_limits<float>::lowest(),
-        std::numeric_limits<float>::min(),
-        std::numeric_limits<float>::denorm_min(),
-        std::numeric_limits<float>::infinity(),
-        -std::numeric_limits<float>::infinity(),
-        std::numeric_limits<float>::quiet_NaN()
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        1.5,
+        -1.5,
+        0.1,
+        123.456789012345,
+        -123.456789012345,
+        std::numeric_limits<double>::max(),
+        std::numeric_limits<double>::lowest(),
+        std::numeric_limits<double>::min(),
+        std::numeric_limits<double>::denorm_min(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::quiet_NaN()
     };
 
-    for (float testValue : testValues)
+    for (double testValue : testValues)
     {
-        if (!TestFloat(testValue))
+        if (!TestDouble(testValue))
             return 1;
     }
 
-    std::cout << "All Float Tests Passed!\n";
+    std::cout << "All Double Tests Passed!\n";
 
     return 0;
 }
