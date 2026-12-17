@@ -2,6 +2,7 @@
 #include "../Packet/PacketWriter.h"
 #include <limits>
 
+
 bool PacketEncoder::TryCalculatePayloadSize(std::span<const MessageView> messages, std::uint16_t& payloadSize)
 {
     constexpr std::size_t maxPayloadSize = std::numeric_limits<std::uint16_t>::max();

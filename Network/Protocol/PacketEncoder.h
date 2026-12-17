@@ -8,6 +8,12 @@
 #include "PacketHeaderProtocol.h"
 #include "MessageHeaderProtocol.h"
 
+
+// The fomale of the Packet will be
+// PacketHeader + (message + Data) * n
+// I dont do I need the totalSendCount or currentSendIndex
+// if I want to send it completely. then use the TCP
+// if I using this, the UDP sending will became heavy
 class PacketEncoder
 {
 public:
