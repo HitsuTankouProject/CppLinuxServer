@@ -1,9 +1,9 @@
-#include "PacketEncoder.h"
+#include "PacketProtocol.h"
 #include "../Packet/PacketWriter.h"
 #include <limits>
 
 
-bool PacketEncoder::TryCalculatePayloadSize(std::span<const MessageView> messages, std::uint16_t& payloadSize)
+bool PacketProtocol::TryCalculatePayloadSize(std::span<const MessageView> messages, std::uint16_t& payloadSize)
 {
     constexpr std::size_t maxPayloadSize = std::numeric_limits<std::uint16_t>::max();
 
@@ -38,7 +38,7 @@ bool PacketEncoder::TryCalculatePayloadSize(std::span<const MessageView> message
     return true;
 }
 
-bool PacketEncoder::TryEncode(
+bool PacketProtocol::TryEncode(
     std::uint32_t sequenceNumber,
     std::uint8_t totalSendCount,
     std::uint8_t currentSendIndex,
