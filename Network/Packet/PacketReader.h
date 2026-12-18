@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -15,6 +16,8 @@ public:
     void Reset();
 
     bool TryReadBytes(char* data, std::size_t dataSize);
+    bool TryReadBytesView(std::span<const char>& data, std::size_t dataSize);
+
 
     bool TryReadUInt8(std::uint8_t& value);
     bool TryReadUInt16(std::uint16_t& value);

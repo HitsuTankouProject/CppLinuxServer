@@ -1,5 +1,6 @@
 #include "PacketProtocol.h"
 #include "../Packet/PacketWriter.h"
+#include "../Packet/PacketReader.h"
 #include <limits>
 
 
@@ -55,8 +56,7 @@ bool PacketProtocol::TryEncode(
     // Calculate and validate the total payload size.
     std::uint16_t payloadSize = 0;
 
-    if (!TryCalculatePayloadSize(messages, payloadSize))
-        return false;
+    if (!TryCalculatePayloadSize(messages, payloadSize)) return false;
 
     // Create the packet header.
     const PacketHeader packetHeader
@@ -68,22 +68,18 @@ bool PacketProtocol::TryEncode(
     };
 
     // Validate the packet header.
-    if (!PacketHeaderProtocol::IsValidHeader(packetHeader))
-        return false;
+    if (!PacketHeaderProtocol::IsValidHeader(packetHeader)) return false;
 
     // Calculate the total packet size.
-    const std::size_t totalPacketSize =
-        PacketHeaderProtocol::HeaderSize + payloadSize;
+    const std::size_t totalPacketSize = PacketHeaderProtocol::HeaderSize + payloadSize;
 
     // Check if the destination buffer has enough space.
-    if (totalPacketSize > bufferSize)
-        return false;
+    if (totalPacketSize > bufferSize) return false;
 
     PacketWriter writer(buffer, bufferSize);
 
     // Serialize the packet header.
-    if (!PacketHeaderProtocol::TryWrite(packetHeader, writer))
-        return false;
+    if (!PacketHeaderProtocol::TryWrite(packetHeader, writer)) return false;
 
     // Serialize all messages.
     for (const MessageView& message : messages)
@@ -106,6 +102,82 @@ bool PacketProtocol::TryEncode(
 
     // Update the total written size.
     writtenSize = writer.GetWrittenSize();
+
+    return true;
+}
+
+bool PacketProtocol::TryDecode(
+    const char* buffer,
+    std::size_t receivedSize,
+    PacketHeader& packetHeader,
+    std::span<MessageView> messages,
+    std::size_t& messageCount)
+{
+    // Initialize the output message count.
+    messageCount = 0;
+
+    // Check if the source buffer is valid.
+    if (buffer == nullptr) return false;
+
+    // the receivedSize is we want 
+    // PacketHeaderProtocol::HeaderSize is recived data's total size
+    // to do the first check that recived data is we need
+    if (receivedSize < PacketHeaderProtocol::HeaderSize) return false;
+
+    // Create a reader for the received packet.
+    // just a empty for store the recived data
+    PacketReader reader(buffer, receivedSize);
+
+    // Temporarily store the decoded packet header.
+    PacketHeader decodedHeader{};
+
+    // 1. TryRead = check the received packet, 
+    // if success, the decodedHeader will updated with the decoded values.
+    // 2. IsValidHeader = check the decoded values follow the protocol rules.
+    // 3. IsValidPacketSize = check if the declared payload size matches
+    if (!PacketHeaderProtocol::TryRead(decodedHeader, reader)
+        || !PacketHeaderProtocol::IsValidHeader(decodedHeader)
+        || !PacketHeaderProtocol::IsValidPacketSize(decodedHeader, receivedSize))
+        return false;
+
+    std::size_t decodedCount = 0;
+    MessageHeader messageHeader{};
+    // Decode messages until the entire payload has been consumed.
+    while (reader.GetRemainingSize() > 0)
+    {
+        // Check if the output has enough space for another message.
+        if (decodedCount >= messages.size()) return false;
+
+        // Reset the used Message Header, didn't need to new one
+        messageHeader.ResetMessageHeader();
+
+        // Deserialize the message header.
+        // Validate the message body size.
+        if (!MessageHeaderProtocol::TryRead(messageHeader, reader)
+            || !MessageHeaderProtocol::IsValidMessageSize(messageHeader, reader.GetRemainingSize()))
+        return false;
+
+
+        std::span<const char> messageData;
+
+        // Create a view of the message body without copying.
+        if (!reader.TryReadBytesView(messageData, messageHeader.messageSize)) return false;
+
+        // Store the decoded message view.
+        messages[decodedCount] = MessageView
+        {
+            messageHeader.messageId,
+            messageData.data(),
+            messageData.size()
+        };
+
+        // Advance to the next message.
+        ++decodedCount;
+    }
+
+    // Update the outputs after successful decoding.
+    packetHeader = decodedHeader;
+    messageCount = decodedCount;
 
     return true;
 }

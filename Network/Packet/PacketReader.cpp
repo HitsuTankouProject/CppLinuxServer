@@ -23,6 +23,9 @@ void PacketReader::Reset()
     offset = 0;
 }
 
+// this is for copying the data
+// need to sure the data should not be nullptr
+// char* data is the data addreess of the copied data put
 bool PacketReader::TryReadBytes(char* data, std::size_t dataSize)
 {
     // Check if the source buffer is valid.
@@ -31,10 +34,12 @@ bool PacketReader::TryReadBytes(char* data, std::size_t dataSize)
     // Check if enough data remains in the buffer.
     if (dataSize > GetRemainingSize()) return false;
 
-    // Allow empty data.
+    // if data size's is 0 then didn't need to copy
     if (dataSize == 0) return true;
 
-    // Check if the destination buffer is valid.
+    // the data address must not be nullptr
+    // otherwise it will take a wrong or non effect address and put the copied data in
+    // or just return error
     if (data == nullptr) return false;
 
     // Copy the raw bytes into the destination buffer.
@@ -45,6 +50,27 @@ bool PacketReader::TryReadBytes(char* data, std::size_t dataSize)
 
     return true;
 }
+
+// this is for the lock on the view part of the primitive data
+bool PacketReader::TryReadBytesView(std::span<const char>& data, std::size_t dataSize)
+{
+    // Check if the source buffer is valid.
+    if (buffer == nullptr) return false;
+
+    // Check if enough data remains in the buffer.
+    if (dataSize > GetRemainingSize()) return false;
+
+    // buffer + offset = that data start + the data have been looked(offset)
+    // = the starting address of the unread data.
+    // dataSize = the number of bytes we want to view.
+    data = std::span<const char>(buffer + offset, dataSize);
+
+    // update the offset
+    offset += dataSize;
+
+    return true;
+}
+
 
 bool PacketReader::TryReadUInt8(std::uint8_t& value)
 {

@@ -15,6 +15,12 @@ struct MessageHeader
     std::uint16_t messageId  = 0;
     // the size of the message have(MessageData's size)
     std::uint16_t messageSize = 0;
+public:
+    void ResetMessageHeader()
+    {
+        messageId = 0;
+        messageSize =0;
+    }
 };
 
 
