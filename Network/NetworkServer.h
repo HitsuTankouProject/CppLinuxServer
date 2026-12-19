@@ -1,0 +1,64 @@
+#pragma once
+
+#include <cstdint>
+#include <unordered_map>
+
+// Define the role of each socket managed by the NetworkServer.
+enum class SocketType : std::uint8_t
+{
+    TCPListener = 0,
+    TCPConnection,
+    UDP
+};
+
+// Store the basic information of a managed socket.
+struct SocketObject
+{
+    // The file descriptor of the socket.
+    int socket = -1;
+
+    // The role of the socket.
+    SocketType socketType = SocketType::TCPListener;
+};
+
+// This class manages both TCP and UDP communication.
+// It focuses on data transmission and reception.
+// It does not handle game logic or project-specific processes.
+class NetworkServer
+{
+public:
+    NetworkServer() = delete;
+
+    // Initialize the network management system.
+    static bool Start();
+
+    // Process network events.
+    static void Update();
+
+    // Close all managed sockets and release resources.
+    static void Stop();
+
+    // Check whether the network server is running.
+    static bool IsRunning();
+
+    // Create and register a TCP listening socket.
+    static bool TryCreateTCPSocket(std::uint16_t port, int& socket);
+
+    // Create and register a UDP socket.
+    static bool TryCreateUDPSocket(std::uint16_t port,int& socket);
+
+    // Close and remove a managed socket.
+    static bool CloseSocket(int socket);
+
+    // Check whether a socket is managed by the network server.
+    static bool HasSocket(int socket);
+
+private:
+    // the limit of the listener line of the TCP 
+    inline static int listenBacklog = 128;
+    // Store all sockets managed by the network server.
+    inline static std::unordered_map<int, SocketObject> sockets;
+
+    // Whether the network server is running.
+    inline static bool isRunning = false;
+};
