@@ -1,95 +1,106 @@
 #include <iostream>
 #include <iomanip>
+#include <cassert>
 #include <thread>
 #include <chrono>
-#include <cassert>
-#include <cmath>
 
 #include "ServerCore/ServerTime.h"
+#include "ServerCore/ServerLoop.h"
 
 int main()
 {
     // Test 1: Initial state.
-    assert(!ServerTime::IsStarted());
-
-    ServerTime::Update();
-    assert(ServerTime::GetTickCount() == 0);
+    assert(!ServerLoop::IsRunning());
+    assert(ServerLoop::GetTickRate() == 60);
 
     std::cout << "Initial State Test Passed!\n";
 
-    // Test 2: Start the server time.
-    ServerTime::Start();
+    // Test 2: Tick rate configuration.
+    assert(ServerLoop::SetTickRate(30));
+    assert(ServerLoop::GetTickRate() == 30);
 
-    assert(ServerTime::IsStarted());
-    assert(ServerTime::GetServerTime() == 0.0);
-    assert(ServerTime::GetDeltaTime() == 0.0);
-    assert(ServerTime::GetTickCount() == 0);
+    assert(!ServerLoop::SetTickRate(0));
+    assert(ServerLoop::GetTickRate() == 30);
 
-    std::cout << "Start Test Passed!\n";
+    assert(ServerLoop::SetTickRate(60));
 
-    // Test 3: Update the server time.
+    std::cout << "Tick Rate Test Passed!\n";
+
+    // Test 3: Server loop execution.
+    constexpr std::uint64_t targetTickCount = 10;
+
+    std::uint64_t updateCount = 0;
     double lastServerTime = 0.0;
-
-    constexpr int testCount = 5;
-    constexpr auto waitTime = std::chrono::milliseconds(100);
 
     std::cout << std::fixed << std::setprecision(6);
 
-    for (int i = 0; i < testCount; ++i)
+    ServerLoop::Run([&]()
     {
-        std::this_thread::sleep_for(waitTime);
+        ++updateCount;
 
-        ServerTime::Update();
+        assert(ServerLoop::IsRunning());
+        assert(ServerTime::IsStarted());
 
-        const double currentServerTime = ServerTime::GetServerTime();
-        const double currentDeltaTime = ServerTime::GetDeltaTime();
+        const double currentServerTime =
+            ServerTime::GetServerTime();
 
-        assert(currentServerTime > lastServerTime);
-        assert(currentDeltaTime > 0.0);
-        assert(ServerTime::GetTickCount() ==
-               static_cast<std::uint64_t>(i + 1));
+        const double currentDeltaTime =
+            ServerTime::GetDeltaTime();
 
-        // Check the relationship between server time and delta time.
-        const double expectedDeltaTime =
-            currentServerTime - lastServerTime;
-
-        assert(std::abs(currentDeltaTime - expectedDeltaTime) < 0.000001);
+        assert(currentServerTime >= lastServerTime);
+        assert(currentDeltaTime >= 0.0);
+        assert(ServerTime::GetTickCount() == updateCount);
 
         std::cout
-            << "Tick: " << ServerTime::GetTickCount()
+            << "Tick: " << updateCount
             << " | ServerTime: " << currentServerTime
             << " | DeltaTime: " << currentDeltaTime
             << '\n';
 
         lastServerTime = currentServerTime;
-    }
 
-    std::cout << "Update Test Passed!\n";
+        // Test 4: Prevent changing the tick rate while running.
+        assert(!ServerLoop::SetTickRate(30));
+        assert(ServerLoop::GetTickRate() == 60);
 
-    // Test 4: Time should remain unchanged within the same frame.
-    const double savedServerTime = ServerTime::GetServerTime();
-    const double savedDeltaTime = ServerTime::GetDeltaTime();
-    const std::uint64_t savedTickCount = ServerTime::GetTickCount();
+        // Test 5: Prevent nested server loops.
+        ServerLoop::Run([]()
+        {
+            assert(false && "Nested ServerLoop was executed!");
+        });
 
-    std::this_thread::sleep_for(waitTime);
+        // Test 6: Simulate processing that exceeds the tick interval.
+        if (updateCount == 5)
+        {
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(50));
+        }
 
-    assert(ServerTime::GetServerTime() == savedServerTime);
-    assert(ServerTime::GetDeltaTime() == savedDeltaTime);
-    assert(ServerTime::GetTickCount() == savedTickCount);
+        // Check the delta time after the delayed tick.
+        if (updateCount == 6)
+        {
+            assert(currentDeltaTime >= 0.05);
+            std::cout << "Tick Overrun Test Passed!\n";
+        }
 
-    std::cout << "Frame Time Consistency Test Passed!\n";
+        // Test 7: Stop the server loop.
+        if (updateCount >= targetTickCount)
+        {
+            ServerLoop::Stop();
+        }
+    });
 
-    // Test 5: Prevent repeated initialization.
-    ServerTime::Start();
+    assert(!ServerLoop::IsRunning());
+    assert(updateCount == targetTickCount);
+    assert(ServerTime::GetTickCount() == targetTickCount);
 
-    assert(ServerTime::GetServerTime() == savedServerTime);
-    assert(ServerTime::GetDeltaTime() == savedDeltaTime);
-    assert(ServerTime::GetTickCount() == savedTickCount);
-
-    std::cout << "Repeated Start Test Passed!\n";
+    std::cout << "Server Loop Execution Test Passed!\n";
+    std::cout << "Running Tick Rate Protection Test Passed!\n";
+    std::cout << "Nested Run Protection Test Passed!\n";
+    std::cout << "Stop Test Passed!\n";
 
     std::cout << "--------------------------------\n";
-    std::cout << "All ServerTime Tests Passed!\n";
+    std::cout << "All ServerLoop Tests Passed!\n";
 
     return 0;
 }
