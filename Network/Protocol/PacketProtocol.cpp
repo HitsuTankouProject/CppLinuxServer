@@ -172,7 +172,7 @@ bool PacketProtocol::TryDecode(
         };
 
         // Advance to the next message.
-        ++decodedCount;
+        decodedCount++;
     }
 
     // Update the outputs after successful decoding.
