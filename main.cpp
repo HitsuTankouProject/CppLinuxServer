@@ -1,106 +1,74 @@
 #include <iostream>
-#include <iomanip>
 #include <cassert>
-#include <thread>
-#include <chrono>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
-#include "ServerCore/ServerTime.h"
-#include "ServerCore/ServerLoop.h"
+#include "Network/Socket/SocketUtility.h"
+
+void TestSocketMode(int socketType)
+{
+    const int socket = ::socket(AF_INET, socketType, 0);
+
+    assert(socket != -1);
+
+    // 1. Check the default socket mode.
+    assert(!SocketUtility::IsNonBlocking(socket));
+
+    // 2. Enable non-blocking mode.
+    assert(SocketUtility::SetNonBlocking(socket, true));
+    assert(SocketUtility::IsNonBlocking(socket));
+
+    // 3. Enable non-blocking mode again.
+    assert(SocketUtility::SetNonBlocking(socket, true));
+    assert(SocketUtility::IsNonBlocking(socket));
+
+    // 4. Disable non-blocking mode.
+    assert(SocketUtility::SetNonBlocking(socket, false));
+    assert(!SocketUtility::IsNonBlocking(socket));
+
+    // 5. Disable non-blocking mode again.
+    assert(SocketUtility::SetNonBlocking(socket, false));
+    assert(!SocketUtility::IsNonBlocking(socket));
+
+    // 6. Check whether other flags are preserved.
+    const int originalFlags = fcntl(socket, F_GETFL);
+    assert(originalFlags != -1);
+
+    assert(SocketUtility::SetNonBlocking(socket, true));
+
+    const int enabledFlags = fcntl(socket, F_GETFL);
+    assert(enabledFlags != -1);
+    assert(enabledFlags == (originalFlags | O_NONBLOCK));
+
+    assert(SocketUtility::SetNonBlocking(socket, false));
+
+    const int restoredFlags = fcntl(socket, F_GETFL);
+    assert(restoredFlags == originalFlags);
+
+    // 7. Close the socket.
+    close(socket);
+}
 
 int main()
 {
-    // Test 1: Initial state.
-    assert(!ServerLoop::IsRunning());
-    assert(ServerLoop::GetTickRate() == 60);
+    // TCP socket test.
+    TestSocketMode(SOCK_STREAM);
+    std::cout << "TCP Socket Mode Test Passed!\n";
 
-    std::cout << "Initial State Test Passed!\n";
+    // UDP socket test.
+    TestSocketMode(SOCK_DGRAM);
+    std::cout << "UDP Socket Mode Test Passed!\n";
 
-    // Test 2: Tick rate configuration.
-    assert(ServerLoop::SetTickRate(30));
-    assert(ServerLoop::GetTickRate() == 30);
+    // Invalid socket test.
+    assert(!SocketUtility::SetNonBlocking(-1, true));
+    assert(!SocketUtility::SetNonBlocking(-1, false));
+    assert(!SocketUtility::IsNonBlocking(-1));
 
-    assert(!ServerLoop::SetTickRate(0));
-    assert(ServerLoop::GetTickRate() == 30);
-
-    assert(ServerLoop::SetTickRate(60));
-
-    std::cout << "Tick Rate Test Passed!\n";
-
-    // Test 3: Server loop execution.
-    constexpr std::uint64_t targetTickCount = 10;
-
-    std::uint64_t updateCount = 0;
-    double lastServerTime = 0.0;
-
-    std::cout << std::fixed << std::setprecision(6);
-
-    ServerLoop::Run([&]()
-    {
-        ++updateCount;
-
-        assert(ServerLoop::IsRunning());
-        assert(ServerTime::IsStarted());
-
-        const double currentServerTime =
-            ServerTime::GetServerTime();
-
-        const double currentDeltaTime =
-            ServerTime::GetDeltaTime();
-
-        assert(currentServerTime >= lastServerTime);
-        assert(currentDeltaTime >= 0.0);
-        assert(ServerTime::GetTickCount() == updateCount);
-
-        std::cout
-            << "Tick: " << updateCount
-            << " | ServerTime: " << currentServerTime
-            << " | DeltaTime: " << currentDeltaTime
-            << '\n';
-
-        lastServerTime = currentServerTime;
-
-        // Test 4: Prevent changing the tick rate while running.
-        assert(!ServerLoop::SetTickRate(30));
-        assert(ServerLoop::GetTickRate() == 60);
-
-        // Test 5: Prevent nested server loops.
-        ServerLoop::Run([]()
-        {
-            assert(false && "Nested ServerLoop was executed!");
-        });
-
-        // Test 6: Simulate processing that exceeds the tick interval.
-        if (updateCount == 5)
-        {
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(50));
-        }
-
-        // Check the delta time after the delayed tick.
-        if (updateCount == 6)
-        {
-            assert(currentDeltaTime >= 0.05);
-            std::cout << "Tick Overrun Test Passed!\n";
-        }
-
-        // Test 7: Stop the server loop.
-        if (updateCount >= targetTickCount)
-        {
-            ServerLoop::Stop();
-        }
-    });
-
-    assert(!ServerLoop::IsRunning());
-    assert(updateCount == targetTickCount);
-    assert(ServerTime::GetTickCount() == targetTickCount);
-
-    std::cout << "Server Loop Execution Test Passed!\n";
-    std::cout << "Running Tick Rate Protection Test Passed!\n";
-    std::cout << "Nested Run Protection Test Passed!\n";
-    std::cout << "Stop Test Passed!\n";
+    std::cout << "Invalid Socket Test Passed!\n";
 
     std::cout << "--------------------------------\n";
-    std::cout << "All ServerLoop Tests Passed!\n";
+    std::cout << "All SocketUtility Tests Passed!\n";
 
     return 0;
 }
