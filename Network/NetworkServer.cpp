@@ -1,13 +1,14 @@
 #include "NetworkServer.h"
-#include "Socket/SocketUtility.h"
 
 #include <sys/socket.h>
 #include <sys/epoll.h>
 #include <netinet/in.h>
 #include <unistd.h>
-#include <cerrno>
-// this is for the calling at the server start
 
+#include <cerrno>
+#include <iostream>
+
+// this is for the calling at the server start
 bool NetworkServer::Start()
 {
     // Prevent the network server from starting multiple times.
@@ -30,6 +31,67 @@ bool NetworkServer::IsRunning()
     return isRunning;
 }
 
+
+void NetworkServer::Update()
+{
+    // Check whether the network server is running.
+    if (!isRunning || epollFD == -1) return;
+
+    // Store the events returned by the epoll instance.
+    epoll_event events[maxEvents];
+
+    // Retrieve ready events without blocking the server loop.
+    // it only get the result form the ready sovkets
+    // int epoll_wait(
+    // int epfd,                    // target epoll Instance(the watcher)
+    // struct epoll_event* events,  // the storing list
+    // int maxevents,               // max events can return in once
+    // int timeout                  // need to wait? 
+    // 0 = dont wait, -1 = keep wait untill event happening or disconnect
+    // 1 - 100ms(min - max for the waiting time)
+    // );
+    // return the envents index
+    // -1 = error
+    const int eventCount = epoll_wait(epollFD, events, maxEvents, 0);
+
+    // Check whether an error occurred.
+    if (eventCount == -1)
+    {
+        if (errno == EINTR) return;
+
+        // TODO: Handle epoll_wait errors.
+        return;
+    }
+
+    // Process each ready event.
+    for (int i = 0; i < eventCount; ++i)
+    {
+        const int socket = events[i].data.fd;
+        const std::uint32_t eventFlags = events[i].events;
+
+        // Find the socket in the socket container.
+        auto iterator = sockets.find(socket);
+
+        if (iterator == sockets.end()) continue;
+
+        // Dispatch the event based on the socket type.
+        switch (iterator->second.socketType)
+        {
+            case SocketType::TCPListener:
+                HandleTCPListenerEvent(socket, eventFlags);
+                break;
+
+            case SocketType::TCPConnection:
+                HandleTCPConnectionEvent(socket, eventFlags);
+                break;
+
+            case SocketType::UDP:
+                HandleUDPEvent(socket, eventFlags);
+                break;
+        }
+    }
+}
+
 // it only find is that the linking is inside the dictaray
 // it wont konw is that still linking or not
 bool NetworkServer::HasSocket(int socket)
@@ -49,8 +111,7 @@ bool NetworkServer::TryCreateTCPSocket(std::uint16_t port, int& socket)
     // AF_INET is represent using the IPv4
     // I am using my pc, as a result I dont need to using the 128bits IPv6
     // SOCK_STREAM is represent the TCP connecting formale
-    const int newSocket = ::socket(AF_INET, SOCK_STREAM, 0);
-
+    const int newSocket = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (newSocket == -1) return false;
 
     // Allow the reuse of the local address.
@@ -66,16 +127,6 @@ bool NetworkServer::TryCreateTCPSocket(std::uint16_t port, int& socket)
         // the socket will requite the Linux foe the socket
         // close(target socket) will shut down the socket's file Descriptor
         // close wont change the socket, it just close the file
-        close(newSocket);
-        return false;
-    }
-
-    // Enable non-blocking mode.
-    // which means that this transfor wont be block and wont wait it
-    // the process will still go on
-    if (!SocketUtility::SetNonBlocking(newSocket, true))
-    {
-        // if error will close the socket
         close(newSocket);
         return false;
     }
@@ -161,16 +212,8 @@ bool NetworkServer::TryCreateUDPSocket(std::uint16_t port, int& socket)
 
     // Create an IPv4 UDP socket.
     // SOCK_DGRAM is repensent use the UDP 
-    const int newSocket = ::socket(AF_INET, SOCK_DGRAM, 0);
-
+    const int newSocket = ::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (newSocket == -1) return false;
-
-    // Enable non-blocking mode.
-    if (!SocketUtility::SetNonBlocking(newSocket, true))
-    {
-        close(newSocket);
-        return false;
-    }
 
     // Configure the local address.
     sockaddr_in serverAddress{};
@@ -206,6 +249,128 @@ bool NetworkServer::TryCreateUDPSocket(std::uint16_t port, int& socket)
 
     return true;
 }
+
+void NetworkServer::HandleTCPListenerEvent(int socket, std::uint32_t events)
+{
+    // Check whether a new connection is ready to be accepted.
+    if ((events & EPOLLIN) == 0) return;
+
+      for (int i = 0; i < maxAcceptCount; ++i) {
+
+        sockaddr_in clientAddress{};
+        socklen_t addressLength = sizeof(clientAddress);
+
+        // Accept a new TCP connection in non-blocking mode.
+        // int accept4(
+        // int sockfd,              // the TCPListener's FD (the socket)
+        // struct sockaddr* addr,   // the client's address
+        // socklen_t* addrlen,      // address's size
+        // int flags                // new socket setting
+        // SOCK_NONBLOCK => new socket will be non-block
+        // SOCK_CLOEXEC => shut down the FD want the exec success
+        // );        
+        const int clientSocket = accept4(socket, reinterpret_cast<sockaddr*>(&clientAddress),
+            &addressLength, SOCK_NONBLOCK | SOCK_CLOEXEC);
+
+        // Handle accept errors.
+        if (clientSocket == -1)
+        {
+            // disconnect from the signal
+            if (errno == EINTR) continue;
+            
+            // EAGAIN = no connection acceptable
+            // EWOULDBLOCK = need to wait
+            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+
+            // TODO: Handle other accept errors.
+            break;
+        }
+
+        // Register the client socket in the socket container.
+        const bool inserted = sockets.emplace(clientSocket,SocketObject{clientSocket, SocketType::TCPConnection} ).second;
+
+        if (!inserted)
+        {
+            close(clientSocket);
+            continue;
+        }
+
+        // Register the client socket in the epoll interest list.
+        if (!RegisterSocketEvent(clientSocket))
+        {
+            sockets.erase(clientSocket);
+            close(clientSocket);
+            continue;
+        }
+        std::cout << "TCP Client Connected: " << clientSocket << std::endl;
+    }
+
+}
+
+// the TCP behavior will make the receiver become a little bit cross
+// like client sending a two 100 bytes
+// it might be 100 : 100 / 200 / 60 : 80 : 60
+// it is non fixed
+void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
+{
+    // Check whether the socket has a pending error.
+    if ((events & EPOLLERR) != 0)
+    {
+        CloseSocket(socket);
+        return;
+    }
+
+    // Check whether the socket is ready for reading or has hung up.
+    if ((events & (EPOLLIN | EPOLLHUP)) == 0) return;
+
+    // tcpReceiveBufferSize = once recive's size can be
+    char buffer[tcpReceiveBufferSize];
+
+    // maxTCPReceiveCount = once recive can handle events
+    for (int i = 0; i < maxTCPReceiveCount; ++i)
+    {
+        // Receive data from the TCP connection.
+        // reuse the buffer space
+        // recv will cover the old buffer
+        const ssize_t receivedBytes = recv(socket, buffer, sizeof(buffer),0);
+
+        // Process the received data.
+        if (receivedBytes > 0)
+        {
+            std::cout << "TCP Socket: " << socket << " | Received: " << receivedBytes << " Bytes" << std::endl;
+
+            std::cout.write(buffer, receivedBytes);
+            std::cout << std::endl;
+
+            continue;
+        }
+
+        // The client has closed its sending side.
+        if (receivedBytes == 0)
+        {
+            std::cout << "TCP Client Disconnected: " << socket << std::endl;
+            CloseSocket(socket);
+            return;
+        }
+
+        // Retry if the system call was interrupted.
+        if (errno == EINTR) continue;
+
+        // Stop receiving when no more data is available.
+        if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+
+        // Close the connection when a receive error occurs.
+        CloseSocket(socket);
+        return;
+    }
+}
+
+void NetworkServer::HandleUDPEvent(int socket, std::uint32_t events)
+{
+    // TODO: Receive UDP datagrams.
+}
+
+
 
 bool NetworkServer::CloseSocket(int socket)
 {

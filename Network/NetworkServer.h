@@ -74,4 +74,22 @@ private:
     static bool RegisterSocketEvent(int socket);
     // Remove a socket from the epoll interest list.
     static bool UnregisterSocketEvent(int socket);
+
+    // The maximum number of connections accepted per listener event.
+    inline static constexpr int maxAcceptCount = 32;
+    // Process events from a TCP listening socket.
+    static void HandleTCPListenerEvent(int socket, std::uint32_t events);
+
+    // The maximum number of bytes received in one recv call.
+    // the sending bytes should be lower then 1500(good is 1200)
+    // it wont make the data spec by the MTU
+    inline static constexpr std::size_t tcpReceiveBufferSize = 4096;
+    // The maximum number of receive attempts per TCP connection event.
+    inline static constexpr int maxTCPReceiveCount = 16;
+    // Process events from a TCP connection socket.
+    static void HandleTCPConnectionEvent(int socket, std::uint32_t events);
+
+    // Process events from a UDP socket.
+    static void HandleUDPEvent(int socket, std::uint32_t events);
+    
 };
