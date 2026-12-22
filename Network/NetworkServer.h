@@ -56,9 +56,22 @@ public:
 private:
     // the limit of the listener line of the TCP 
     inline static int listenBacklog = 128;
+
     // Store all sockets managed by the network server.
     inline static std::unordered_map<int, SocketObject> sockets;
 
     // Whether the network server is running.
     inline static bool isRunning = false;
+
+    // The file descriptor of the epoll instance.
+    // this is for the watching the sockets that we want
+    // and get the ready socket events
+    inline static int epollFD = -1;
+    // The maximum number of events retrieved in one epoll_wait call.
+    inline static constexpr int maxEvents = 128;
+
+    // Register a socket in the epoll interest list.
+    static bool RegisterSocketEvent(int socket);
+    // Remove a socket from the epoll interest list.
+    static bool UnregisterSocketEvent(int socket);
 };

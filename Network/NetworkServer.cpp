@@ -2,14 +2,22 @@
 #include "Socket/SocketUtility.h"
 
 #include <sys/socket.h>
+#include <sys/epoll.h>
 #include <netinet/in.h>
 #include <unistd.h>
+#include <cerrno>
 // this is for the calling at the server start
 
 bool NetworkServer::Start()
 {
     // Prevent the network server from starting multiple times.
     if (isRunning) return false;
+
+    // Create an epoll instance.
+    epollFD = epoll_create1(EPOLL_CLOEXEC);
+
+    // Check whether the epoll instance was created successfully.
+    if (epollFD == -1) return false;
 
     // Mark the network server as running.
     isRunning = true;
@@ -126,6 +134,17 @@ bool NetworkServer::TryCreateTCPSocket(std::uint16_t port, int& socket)
         return false;
     }
 
+    // Register the socket in the epoll interest list.
+    if (!RegisterSocketEvent(newSocket))
+    {
+        // Remove the socket from the socket container.
+        sockets.erase(newSocket);
+
+        // Close the socket and release its file descriptor.
+        close(newSocket);
+
+        return false;
+    }
     // Return the file descriptor of the registered socket.
     socket = newSocket;
 
@@ -175,6 +194,13 @@ bool NetworkServer::TryCreateUDPSocket(std::uint16_t port, int& socket)
         return false;
     }
 
+    // Register the socket in the epoll interest list.
+    if (!RegisterSocketEvent(newSocket))
+    {
+        sockets.erase(newSocket);
+        close(newSocket);
+        return false;
+    }
     // Output the file descriptor of the registered socket.
     socket = newSocket;
 
@@ -190,6 +216,9 @@ bool NetworkServer::CloseSocket(int socket)
     // which means it cant find the socket
     if (iterator == sockets.end()) return false;
 
+    // Remove the socket from the epoll interest list.
+    const bool unregistered = UnregisterSocketEvent(socket);
+
     // Close the socket and release its file descriptor.
     const bool closed = close(socket) == 0;
 
@@ -197,7 +226,7 @@ bool NetworkServer::CloseSocket(int socket)
     sockets.erase(iterator);
 
     // Return whether the socket was closed successfully.
-    return closed;
+    return unregistered && closed;
 }
 
 void NetworkServer::Stop()
@@ -212,9 +241,61 @@ void NetworkServer::Stop()
 
     // Remove all registered socket information.
     sockets.clear();
-
+    // Close the epoll instance.
+    if (epollFD != -1)
+    {
+        close(epollFD);
+        epollFD = -1;
+    }
     // Mark the network server as stopped.
     isRunning = false;
 
 }
 
+// Register the socket event that we want
+
+bool NetworkServer::RegisterSocketEvent(int socket)
+{
+    // Check whether the epoll instance is available.
+    if (epollFD == -1) return false;
+
+    // Configure the event to monitor.
+    epoll_event event{};
+
+    // Monitor read-ready events.
+    // events = the type of the event we want
+    // EPOLLIN = Read Readiness
+    // TCPListener = waiting the accept
+    // TCPConnection = can read the data / detected the EOF
+    // UDP = can recive the Datagram
+    event.events = EPOLLIN;
+
+    // Store the file descriptor of the monitored socket.
+    // data = the data return went the event happening 
+    event.data.fd = socket;
+
+    // Register the socket in the epoll interest list.
+    //int epoll_ctl(
+    // int epfd,                    // which epoll Instance we want to use
+    // int op,                      // doing what process
+    // EPOLL_CTL_ADD = add new event we want to watch
+    // EPOLL_CTL_DEL = remove the target
+    // EPOLL_CTL_MOD = change the watching setting
+    // int fd,                      // the socket we want to watch
+    // struct epoll_event* event    // watching event
+    // );
+    // 0 = success , -1 = fail
+    // if the watching list have the socket will retuen -1 as well
+    return epoll_ctl(epollFD, EPOLL_CTL_ADD, socket, &event) == 0;
+}
+
+// it just stop to watching wont stop the socket
+bool NetworkServer::UnregisterSocketEvent(int socket)
+{
+    // Check whether the epoll instance is available.
+    if (epollFD == -1) return false;
+
+    // Remove the socket from the epoll interest list.
+    // we dont need a event type went remove from the list
+    return epoll_ctl(epollFD, EPOLL_CTL_DEL, socket, nullptr) == 0;
+}
