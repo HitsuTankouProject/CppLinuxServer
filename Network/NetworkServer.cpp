@@ -4,10 +4,10 @@
 #include <sys/epoll.h>
 #include <netinet/in.h>
 #include <unistd.h>
+#include <arpa/inet.h>
 
 #include <cerrno>
 #include <iostream>
-
 // this is for the calling at the server start
 bool NetworkServer::Start()
 {
@@ -307,6 +307,7 @@ void NetworkServer::HandleTCPListenerEvent(int socket, std::uint32_t events)
 
 }
 
+// TCP recive requide the source / purpose IP, source / purpose Port
 // the TCP behavior will make the receiver become a little bit cross
 // like client sending a two 100 bytes
 // it might be 100 : 100 / 200 / 60 : 80 : 60
@@ -333,6 +334,7 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
         // reuse the buffer space
         // recv will cover the old buffer
         const ssize_t receivedBytes = recv(socket, buffer, sizeof(buffer),0);
+        // it's out put Data + Data's Size 
 
         // Process the received data.
         if (receivedBytes > 0)
@@ -365,9 +367,66 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
     }
 }
 
+
+// UDP recive didnt requide the FD
+// so need to through the senderAddress's IP and Port
+// to spec the clients
 void NetworkServer::HandleUDPEvent(int socket, std::uint32_t events)
 {
-    // TODO: Receive UDP datagrams.
+ // Check whether the socket is ready for reading.
+    if ((events & EPOLLIN) == 0) return;
+
+    char buffer[udpReceiveBufferSize];
+
+    for (int i = 0; i < maxUDPReceiveCount; ++i)
+    {
+        // Store the address of the sender.
+        sockaddr_in senderAddress{};
+        socklen_t addressLength = sizeof(senderAddress);
+
+        // Receive a UDP datagram and retrieve its original size.
+        // ssize_t recvfrom(
+        // int sockfd,                  // socket
+        // void* buf,                   // data buffer
+        // size_t len,                  // buffer's soze
+        // int flags,                   // the lenght of Datagram return
+        // struct sockaddr* src_addr,   // save the Client Ip and port
+        // socklen_t* addrlen           // the address lenght
+        // );
+        const ssize_t receivedBytes = recvfrom(
+            socket,
+            buffer,
+            sizeof(buffer),
+            MSG_TRUNC,
+            reinterpret_cast<sockaddr*>(&senderAddress),
+            &addressLength
+        );
+        // it's out put Data + Data's Size + Sender Address
+
+        // Handle receive errors.
+        if (receivedBytes == -1)
+        {
+            if (errno == EINTR) continue;
+
+            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+
+            // TODO: Handle other UDP receive errors.
+            break;
+        }
+
+        // Discard datagrams exceeding the supported payload size.
+        if (static_cast<std::size_t>(receivedBytes) > sizeof(buffer))
+        {
+            std::cout << "UDP Datagram Discarded: "<< receivedBytes << " Bytes" << std::endl;
+            continue;
+        }
+
+        // Display the received UDP data.
+        std::cout << "UDP Socket: " << socket << " | Received: " << receivedBytes << " Bytes" << std::endl;
+
+        // Display the sender's IP address and port.
+        std::cout << "Sender: " << inet_ntoa(senderAddress.sin_addr) << ":" << ntohs(senderAddress.sin_port) << std::endl;
+    }
 }
 
 

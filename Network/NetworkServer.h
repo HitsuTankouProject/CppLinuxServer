@@ -89,6 +89,10 @@ private:
     // Process events from a TCP connection socket.
     static void HandleTCPConnectionEvent(int socket, std::uint32_t events);
 
+    // The maximum supported UDP payload size.
+    inline static constexpr std::size_t udpReceiveBufferSize = 1200;
+    // The maximum number of receive attempts per UDP event.
+    inline static constexpr int maxUDPReceiveCount = 32;
     // Process events from a UDP socket.
     static void HandleUDPEvent(int socket, std::uint32_t events);
     
