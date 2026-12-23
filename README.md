@@ -15,6 +15,7 @@ TCP・UDP通信の仕組みやデータの送受信、シリアライズ、パ�
 開発状況
 
 現在開発中です。
+目標：簡単な位置の計算できるように
 完成：TCP通信・UDP通信・データのシリアライズ・デシリアライズ
 
 Project Overview
@@ -32,4 +33,5 @@ Development Environment
 Development Status
 
 Currently under development.
+Goal：Allow the server to do simple position calulate
 Done: TCP & UDP Communication・Data Serialization and Deserialization
