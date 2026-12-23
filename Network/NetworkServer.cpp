@@ -202,6 +202,92 @@ bool NetworkServer::TryCreateTCPSocket(std::uint16_t port, int& socket)
     return true;
 }
 
+SocketIOResult NetworkServer::TrySendTCP(int socket, const char* data, std::size_t dataSize, std::size_t& sentBytes)
+{
+    if (!isRunning) return SocketIOResult::Error;
+
+    // Find the registered socket.
+    // And check the data is that null or 0
+    auto iterator = sockets.find(socket);
+    if (iterator == sockets.end() || data == nullptr || dataSize == 0) return SocketIOResult::Error;
+
+    sentBytes = 0;
+
+    while (true)
+    {
+        // Attempt to send data without generating SIGPIPE.
+
+        //ssize_t send(
+        // int sockfd,          // target send socket
+        // const void* buf,     // send data
+        // size_t len,          // data size
+        // int flags            // the extra setting
+        // );
+        const ssize_t result = send(
+            socket,
+            data,
+            dataSize,
+            MSG_NOSIGNAL
+        );
+
+        // Return the number of bytes successfully sent.
+        if (result > 0)
+        {
+            sentBytes = static_cast<std::size_t>(result);
+            return SocketIOResult::Success;
+        }
+
+        // No progress was made.
+        if (result == 0) return SocketIOResult::Error;
+
+        // Retry if the system call was interrupted.
+        // EINTR = the system has been cut by the signal
+        if (errno == EINTR) continue;
+
+        // The socket cannot accept more data at the moment.
+        // EAGAIN = the cant send in this tick
+        // EWOULDBLOCK = this sending will block the update
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return SocketIOResult::WouldBlock;
+
+        // The TCP connection is no longer available.
+        // EPIPE = the client was close
+        // ECONNRESET = the connection has beed reseted
+        // ENOTCONN = the socket was offline
+        if (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN) return SocketIOResult::Disconnected;
+
+        // Handle other send errors.
+        return SocketIOResult::Error;
+    }
+
+
+}
+
+
+SocketIOResult NetworkServer::TrySendTCPRemaining(int socket, const char* data, std::size_t dataSize, std::size_t& totalSentBytes)
+{
+    // Validate the data and the current send offset.
+    if (data == nullptr || dataSize == 0 || totalSentBytes > dataSize) return SocketIOResult::Error;
+
+    // Continue sending until all data has been sent
+    // or the socket cannot accept more data.
+    while (totalSentBytes < dataSize)
+    {
+        std::size_t sentBytes = 0;
+
+        const SocketIOResult result = TrySendTCP( socket,data + totalSentBytes, dataSize - totalSentBytes, sentBytes);
+
+        // Update the total number of bytes sent.
+        totalSentBytes += sentBytes;
+
+        // Stop when the socket cannot continue sending.
+        if (result != SocketIOResult::Success)  return result;
+    }
+
+    // All data has been sent.
+    return SocketIOResult::Success;
+}
+
+
 // UDP doesnt need the Listener
 bool NetworkServer::TryCreateUDPSocket(std::uint16_t port, int& socket)
 {
@@ -302,6 +388,16 @@ void NetworkServer::HandleTCPListenerEvent(int socket, std::uint32_t events)
             close(clientSocket);
             continue;
         }
+        // Create a send buffer for the new TCP connection.
+        const bool bufferInserted = tcpSendBuffers.try_emplace(clientSocket).second;
+
+        // Close the connection if the send buffer cannot be registered.
+        if (!bufferInserted)
+        {
+            CloseSocket(clientSocket);
+            continue;
+        }
+
         std::cout << "TCP Client Connected: " << clientSocket << std::endl;
     }
 
@@ -446,6 +542,9 @@ bool NetworkServer::CloseSocket(int socket)
     // Close the socket and release its file descriptor.
     const bool closed = close(socket) == 0;
 
+    // Release the TCP send buffer if it exists.
+    tcpSendBuffers.erase(socket);
+
     // Remove the socket from the socket container.
     sockets.erase(iterator);
 
@@ -465,6 +564,10 @@ void NetworkServer::Stop()
 
     // Remove all registered socket information.
     sockets.clear();
+
+    // Release all TCP send buffers.
+    tcpSendBuffers.clear();
+    
     // Close the epoll instance.
     if (epollFD != -1)
     {

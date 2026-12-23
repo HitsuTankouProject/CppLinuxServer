@@ -2,6 +2,26 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <cstddef>
+#include <vector>
+
+enum class SocketIOResult : std::uint8_t
+{
+    Success = 0,    // data transfor success
+    WouldBlock,     // cant recive
+    Disconnected,   //client disconnected
+    Error           // others reason that it cant be success
+};
+
+// Store pending TCP data in transmission order.
+struct TCPSendBuffer
+{
+    // Store the bytes waiting to be sent.
+    std::vector<char> data;
+
+    // The number of bytes already sent.
+    std::size_t sentBytes = 0;
+};
 
 // Define the role of each socket managed by the NetworkServer.
 enum class SocketType : std::uint8_t
@@ -44,6 +64,9 @@ public:
     // Create and register a TCP listening socket.
     static bool TryCreateTCPSocket(std::uint16_t port, int& socket);
 
+    // Attempt to send all remaining TCP data without blocking.
+    static SocketIOResult TrySendTCPRemaining(int socket, const char* data, std::size_t dataSize, std::size_t& totalSentBytes);
+
     // Create and register a UDP socket.
     static bool TryCreateUDPSocket(std::uint16_t port,int& socket);
 
@@ -79,6 +102,17 @@ private:
     inline static constexpr int maxAcceptCount = 32;
     // Process events from a TCP listening socket.
     static void HandleTCPListenerEvent(int socket, std::uint32_t events);
+
+    // Store the send buffer of each TCP connection.
+    inline static std::unordered_map<int, TCPSendBuffer> tcpSendBuffers;
+
+    // The maximum pending TCP data size per connection.
+    inline static constexpr std::size_t maxTCPPendingBytes = 1024 * 1024;
+
+
+    // Attempt to send data through a TCP connection.
+    // Return the result and the number of bytes sent.
+    static SocketIOResult TrySendTCP(int socket, const char* data, std::size_t dataSize, std::size_t& sentBytes);
 
     // The maximum number of bytes received in one recv call.
     // the sending bytes should be lower then 1500(good is 1200)
