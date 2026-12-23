@@ -626,3 +626,84 @@ bool NetworkServer::UnregisterSocketEvent(int socket)
     // we dont need a event type went remove from the list
     return epoll_ctl(epollFD, EPOLL_CTL_DEL, socket, nullptr) == 0;
 }
+
+// this is for give out the data control to the queue
+// to prevent the data copy process
+// sample : bool queued = NetworkServer::QueueTCPData(clientSocket,std::move(packetData));
+// we will do twice of the std::move
+// first => allow the function can give out the control
+// second => give out the control to the quene from the function
+// if we dont do the second move, the data will just copy 
+bool NetworkServer::QueueTCPData(int socket, std::vector<char>&& data)
+{
+    // Check whether the network server is running.
+    if (!isRunning) return false;
+
+    // Check whether the data is empty.
+    if (data.empty()) return false;
+
+    // Find the send buffer of the TCP connection.
+    auto iterator = tcpSendBuffers.find(socket);
+
+    if (iterator == tcpSendBuffers.end()) return false;
+
+    TCPSendBuffer& sendBuffer = iterator->second;
+
+    // Store the data size before transferring ownership.
+    const std::size_t dataSize = data.size();
+
+    // Check whether the new data exceeds the pending data limit.
+    if (dataSize > maxTCPPendingBytes - sendBuffer.pendingBytes) return false;
+
+    // Create a new transmission buffer.
+    sendBuffer.pendingData.emplace_back();
+
+    // Transfer ownership of the data to the send queue.
+    sendBuffer.pendingData.back().data = std::move(data);
+
+    // Update the total number of pending bytes.
+    sendBuffer.pendingBytes += dataSize;
+
+    return true;
+}
+
+SocketIOResult NetworkServer::FlushTCPSendBuffer(int socket)
+{
+    // Find the send buffer of the TCP connection.
+    auto iterator = tcpSendBuffers.find(socket);
+
+    if (iterator == tcpSendBuffers.end()) return SocketIOResult::Error;
+
+    TCPSendBuffer& sendBuffer = iterator->second;
+
+    // Process pending data in FIFO order.
+    while (!sendBuffer.pendingData.empty())
+    {
+        // Get the first pending transmission buffer.
+        TCPSendData& sendData = sendBuffer.pendingData.front();
+
+        // Store the number of bytes sent before this operation.
+        const std::size_t previousSentBytes = sendData.sentBytes;
+
+        // Send the remaining bytes.
+        const SocketIOResult result = TrySendTCPRemaining(
+            socket,
+            sendData.data.data(),
+            sendData.data.size(),
+            sendData.sentBytes);
+
+        // Calculate the number of newly sent bytes.
+        const std::size_t newlySentBytes = sendData.sentBytes - previousSentBytes;
+
+        // Update the total number of pending bytes.
+        sendBuffer.pendingBytes -= newlySentBytes;
+
+        // Stop if the transmission cannot continue.
+        if (result != SocketIOResult::Success) return result;
+
+        // Remove the completed transmission buffer.
+        sendBuffer.pendingData.pop_front();
+    }
+
+    return SocketIOResult::Success;
+}

@@ -1,10 +1,11 @@
 #pragma once
 
 #include <cstdint>
-#include <unordered_map>
 #include <cstddef>
+#include <deque>
 #include <vector>
-
+#include <unordered_map>
+#include <utility>
 enum class SocketIOResult : std::uint8_t
 {
     Success = 0,    // data transfor success
@@ -13,14 +14,18 @@ enum class SocketIOResult : std::uint8_t
     Error           // others reason that it cant be success
 };
 
-// Store pending TCP data in transmission order.
+// Store an individual TCP transmission buffer.
+struct TCPSendData
+{
+    std::vector<char> data;
+    std::size_t sentBytes = 0;
+};
+
+// Manage pending TCP data in FIFO order.
 struct TCPSendBuffer
 {
-    // Store the bytes waiting to be sent.
-    std::vector<char> data;
-
-    // The number of bytes already sent.
-    std::size_t sentBytes = 0;
+    std::deque<TCPSendData> pendingData;
+    std::size_t pendingBytes = 0;
 };
 
 // Define the role of each socket managed by the NetworkServer.
@@ -67,6 +72,11 @@ public:
     // Attempt to send all remaining TCP data without blocking.
     static SocketIOResult TrySendTCPRemaining(int socket, const char* data, std::size_t dataSize, std::size_t& totalSentBytes);
 
+    // this will use the std::move to transfor the data
+    // wont need to copy the data to the buffer
+    // use the && can allow the caller give out the right to this function
+    static bool QueueTCPData(int socket, std::vector<char>&& data);
+
     // Create and register a UDP socket.
     static bool TryCreateUDPSocket(std::uint16_t port,int& socket);
 
@@ -97,6 +107,9 @@ private:
     static bool RegisterSocketEvent(int socket);
     // Remove a socket from the epoll interest list.
     static bool UnregisterSocketEvent(int socket);
+
+    static SocketIOResult FlushTCPSendBuffer(int socket);
+
 
     // The maximum number of connections accepted per listener event.
     inline static constexpr int maxAcceptCount = 32;
