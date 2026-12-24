@@ -8,10 +8,11 @@
 #include <utility>
 enum class SocketIOResult : std::uint8_t
 {
-    Success = 0,    // data transfor success
-    WouldBlock,     // cant recive
-    Disconnected,   //client disconnected
-    Error           // others reason that it cant be success
+    Success = 0,        //  data transfor success
+    WouldBlock,         //  cant recive
+    Disconnected,       //  client disconnected
+    BudgetExhausted,     //  unexpected socket error occurred.
+    Error               //  others reason that it cant be success
 };
 
 // Store an individual TCP transmission buffer.
@@ -69,8 +70,7 @@ public:
     // Create and register a TCP listening socket.
     static bool TryCreateTCPSocket(std::uint16_t port, int& socket);
 
-    // Attempt to send all remaining TCP data without blocking.
-    static SocketIOResult TrySendTCPRemaining(int socket, const char* data, std::size_t dataSize, std::size_t& totalSentBytes);
+
 
     // this will use the std::move to transfor the data
     // wont need to copy the data to the buffer
@@ -107,9 +107,10 @@ private:
     static bool RegisterSocketEvent(int socket);
     // Remove a socket from the epoll interest list.
     static bool UnregisterSocketEvent(int socket);
+    // Modify the events monitored for a registered socket.
+    static bool ModifySocketEvent(int socket, std::uint32_t events);
 
     static SocketIOResult FlushTCPSendBuffer(int socket);
-
 
     // The maximum number of connections accepted per listener event.
     inline static constexpr int maxAcceptCount = 32;
@@ -122,10 +123,15 @@ private:
     // The maximum pending TCP data size per connection.
     inline static constexpr std::size_t maxTCPPendingBytes = 1024 * 1024;
 
+    // this is prevent a client send a lot of data to let the server leg or became slow
+    inline static constexpr std::size_t maxTCPFlushBytes = 64 * 1024;
 
     // Attempt to send data through a TCP connection.
     // Return the result and the number of bytes sent.
     static SocketIOResult TrySendTCP(int socket, const char* data, std::size_t dataSize, std::size_t& sentBytes);
+
+    // Attempt to send all remaining TCP data without blocking.
+    static SocketIOResult TrySendTCPRemaining(int socket, const char* data, std::size_t dataSize, std::size_t& totalSentBytes);
 
     // The maximum number of bytes received in one recv call.
     // the sending bytes should be lower then 1500(good is 1200)

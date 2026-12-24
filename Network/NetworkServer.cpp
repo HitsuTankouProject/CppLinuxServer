@@ -8,6 +8,8 @@
 
 #include <cerrno>
 #include <iostream>
+#include <algorithm>
+
 // this is for the calling at the server start
 bool NetworkServer::Start()
 {
@@ -204,14 +206,15 @@ bool NetworkServer::TryCreateTCPSocket(std::uint16_t port, int& socket)
 
 SocketIOResult NetworkServer::TrySendTCP(int socket, const char* data, std::size_t dataSize, std::size_t& sentBytes)
 {
+    sentBytes = 0;
     if (!isRunning) return SocketIOResult::Error;
 
     // Find the registered socket.
     // And check the data is that null or 0
     auto iterator = sockets.find(socket);
-    if (iterator == sockets.end() || data == nullptr || dataSize == 0) return SocketIOResult::Error;
-
-    sentBytes = 0;
+    if (iterator == sockets.end() 
+    || data == nullptr || dataSize == 0 
+    || iterator->second.socketType != SocketType::TCPConnection) return SocketIOResult::Error;
 
     while (true)
     {
@@ -223,12 +226,7 @@ SocketIOResult NetworkServer::TrySendTCP(int socket, const char* data, std::size
         // size_t len,          // data size
         // int flags            // the extra setting
         // );
-        const ssize_t result = send(
-            socket,
-            data,
-            dataSize,
-            MSG_NOSIGNAL
-        );
+        const ssize_t result = send(socket, data, dataSize, MSG_NOSIGNAL);
 
         // Return the number of bytes successfully sent.
         if (result > 0)
@@ -417,6 +415,37 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
         return;
     }
 
+    // Process pending TCP data when the socket is writable.
+    if ((events & EPOLLOUT) != 0)
+    {
+        const SocketIOResult result = FlushTCPSendBuffer(socket);
+
+        switch (result)
+        {
+            case SocketIOResult::Success:
+
+                // Disable EPOLLOUT when all pending data has been sent.
+                if (!ModifySocketEvent(socket, EPOLLIN))
+                {
+                    CloseSocket(socket);
+                    return;
+                }
+
+            case SocketIOResult::WouldBlock:
+            case SocketIOResult::BudgetExhausted:
+
+                // Keep EPOLLOUT enabled for the remaining data.
+                break;
+
+            case SocketIOResult::Disconnected:
+            case SocketIOResult::Error:
+
+                // Close the connection when transmission fails.
+                CloseSocket(socket);
+                return;
+        }
+    }
+
     // Check whether the socket is ready for reading or has hung up.
     if ((events & (EPOLLIN | EPOLLHUP)) == 0) return;
 
@@ -525,8 +554,6 @@ void NetworkServer::HandleUDPEvent(int socket, std::uint32_t events)
     }
 }
 
-
-
 bool NetworkServer::CloseSocket(int socket)
 {
     // Find the registered socket.
@@ -626,6 +653,27 @@ bool NetworkServer::UnregisterSocketEvent(int socket)
     // we dont need a event type went remove from the list
     return epoll_ctl(epollFD, EPOLL_CTL_DEL, socket, nullptr) == 0;
 }
+bool NetworkServer::ModifySocketEvent(int socket, std::uint32_t events)
+{
+    // Check whether the epoll instance is available.
+    if (epollFD == -1) return false;
+
+    // Check whether the socket is registered.
+    if (!sockets.contains(socket)) return false;
+
+    // Configure the new event settings.
+    epoll_event event{};
+
+    event.events = events;
+    event.data.fd = socket;
+
+    // Modify the socket's event settings.
+    // EPOLL_CTL_MOD <= the mode will use in the socket(transfor)
+    // EPOLL_CTL_MOD = cover the watcher event
+    // EPOLL_CTL_ADD = add a new
+    // EPOLL_CTL_DEL = remove it
+    return epoll_ctl(epollFD, EPOLL_CTL_MOD, socket, &event) == 0;
+}
 
 // this is for give out the data control to the queue
 // to prevent the data copy process
@@ -655,8 +703,22 @@ bool NetworkServer::QueueTCPData(int socket, std::vector<char>&& data)
     // Check whether the new data exceeds the pending data limit.
     if (dataSize > maxTCPPendingBytes - sendBuffer.pendingBytes) return false;
 
+    // Check whether the send queue is currently empty.
+    const bool wasEmpty = sendBuffer.pendingData.empty();
+
     // Create a new transmission buffer.
     sendBuffer.pendingData.emplace_back();
+
+    // Enable EPOLLOUT when the first pending buffer is added.
+    if (wasEmpty)
+    {
+        if (!ModifySocketEvent(socket, EPOLLIN | EPOLLOUT))
+        {
+            // Remove the empty buffer if event modification fails.
+            sendBuffer.pendingData.pop_back();
+            return false;
+        }
+    }
 
     // Transfer ownership of the data to the send queue.
     sendBuffer.pendingData.back().data = std::move(data);
@@ -676,20 +738,33 @@ SocketIOResult NetworkServer::FlushTCPSendBuffer(int socket)
 
     TCPSendBuffer& sendBuffer = iterator->second;
 
+    // Initialize the remaining transmission budget.
+    std::size_t remainingBudget = maxTCPFlushBytes;
+
     // Process pending data in FIFO order.
     while (!sendBuffer.pendingData.empty())
     {
+        // Stop if the transmission budget has been reached.
+        if (remainingBudget == 0) return SocketIOResult::BudgetExhausted;
+
         // Get the first pending transmission buffer.
         TCPSendData& sendData = sendBuffer.pendingData.front();
 
         // Store the number of bytes sent before this operation.
         const std::size_t previousSentBytes = sendData.sentBytes;
 
+        // Calculate the remaining data size.
+        const std::size_t remainingDataSize = sendData.data.size() - sendData.sentBytes;
+        // Limit the transmission size to the remaining budget.
+        const std::size_t allowedSendBytes = std::min(remainingDataSize, remainingBudget);
+        // Calculate the target send offset for this operation.
+        const std::size_t targetSentBytes = sendData.sentBytes + allowedSendBytes;
+
         // Send the remaining bytes.
         const SocketIOResult result = TrySendTCPRemaining(
             socket,
             sendData.data.data(),
-            sendData.data.size(),
+            targetSentBytes,
             sendData.sentBytes);
 
         // Calculate the number of newly sent bytes.
@@ -697,13 +772,16 @@ SocketIOResult NetworkServer::FlushTCPSendBuffer(int socket)
 
         // Update the total number of pending bytes.
         sendBuffer.pendingBytes -= newlySentBytes;
+        remainingBudget -= newlySentBytes;
 
         // Stop if the transmission cannot continue.
         if (result != SocketIOResult::Success) return result;
 
-        // Remove the completed transmission buffer.
-        sendBuffer.pendingData.pop_front();
+        // Remove the buffer only when all its data has been sent.
+        if (sendData.sentBytes == sendData.data.size()) sendBuffer.pendingData.pop_front();
     }
 
     return SocketIOResult::Success;
 }
+
+
