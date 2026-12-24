@@ -285,6 +285,52 @@ SocketIOResult NetworkServer::TrySendTCPRemaining(int socket, const char* data, 
     return SocketIOResult::Success;
 }
 
+SocketIOResult NetworkServer::TrySendUDP(int socket, const sockaddr_in& destinationAddress, const char* data, std::size_t dataSize)
+{
+    // Check whether the network server is running.
+    if (!isRunning) return SocketIOResult::Error;
+
+    // Check whether the socket exists.
+    auto iterator = sockets.find(socket);
+
+    if (iterator == sockets.end()) return SocketIOResult::Error;
+
+    // Check whether the socket is a UDP socket.
+    if (iterator->second.socketType != SocketType::UDP) return SocketIOResult::Error;
+
+    // Validate the destination address.
+    if (destinationAddress.sin_family != AF_INET || destinationAddress.sin_port == 0) return SocketIOResult::Error;
+
+    // Validate the data pointer.
+    if (data == nullptr && dataSize != 0) return SocketIOResult::Error;
+
+    // Check whether the data exceeds the UDP send size limit.
+    if (dataSize > udpSendBufferSize) return SocketIOResult::Error;
+
+    while (true)
+    {
+        // Send the complete UDP datagram to the destination address.
+        const ssize_t result = sendto(socket, data, dataSize, 0, reinterpret_cast<const sockaddr*>(&destinationAddress), sizeof(destinationAddress));
+
+        // Check whether the complete datagram was sent.
+        if (result >= 0)
+        {
+            if (static_cast<std::size_t>(result) == dataSize) return SocketIOResult::Success;
+
+            return SocketIOResult::Error;
+        }
+
+        // Retry if the system call was interrupted by a signal.
+        if (errno == EINTR) continue;
+
+        // The socket is temporarily unable to send data.
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return SocketIOResult::WouldBlock;
+
+
+        return SocketIOResult::Error;
+    }
+}
+
 
 // UDP doesnt need the Listener
 bool NetworkServer::TryCreateUDPSocket(std::uint16_t port, int& socket)
@@ -465,10 +511,6 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
         if (receivedBytes > 0)
         {
             std::cout << "TCP Socket: " << socket << " | Received: " << receivedBytes << " Bytes" << std::endl;
-
-            std::cout.write(buffer, receivedBytes);
-            std::cout << std::endl;
-
             continue;
         }
 
@@ -551,6 +593,8 @@ void NetworkServer::HandleUDPEvent(int socket, std::uint32_t events)
 
         // Display the sender's IP address and port.
         std::cout << "Sender: " << inet_ntoa(senderAddress.sin_addr) << ":" << ntohs(senderAddress.sin_port) << std::endl;
+
+
     }
 }
 

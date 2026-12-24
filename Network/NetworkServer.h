@@ -1,11 +1,13 @@
 #pragma once
 
+#include <netinet/in.h>
 #include <cstdint>
 #include <cstddef>
 #include <deque>
 #include <vector>
 #include <unordered_map>
 #include <utility>
+
 enum class SocketIOResult : std::uint8_t
 {
     Success = 0,        //  data transfor success
@@ -70,13 +72,12 @@ public:
     // Create and register a TCP listening socket.
     static bool TryCreateTCPSocket(std::uint16_t port, int& socket);
 
-
-
     // this will use the std::move to transfor the data
     // wont need to copy the data to the buffer
     // use the && can allow the caller give out the right to this function
     static bool QueueTCPData(int socket, std::vector<char>&& data);
-
+    static SocketIOResult TrySendUDP(int socket, const sockaddr_in& destinationAddress, const char* data, std::size_t dataSize);
+    
     // Create and register a UDP socket.
     static bool TryCreateUDPSocket(std::uint16_t port,int& socket);
 
@@ -142,6 +143,7 @@ private:
     // Process events from a TCP connection socket.
     static void HandleTCPConnectionEvent(int socket, std::uint32_t events);
 
+    inline static constexpr std::size_t udpSendBufferSize = 1200;
     // The maximum supported UDP payload size.
     inline static constexpr std::size_t udpReceiveBufferSize = 1200;
     // The maximum number of receive attempts per UDP event.
