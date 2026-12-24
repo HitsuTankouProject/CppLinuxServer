@@ -477,6 +477,8 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
                     return;
                 }
 
+                break;
+
             case SocketIOResult::WouldBlock:
             case SocketIOResult::BudgetExhausted:
 
