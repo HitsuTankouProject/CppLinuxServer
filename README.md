@@ -1,37 +1,67 @@
-C++ Linux Network Core
+C++ Linux Network Framework
 
-プロジェクト概要
+1. 概要
 
-C++を用いて、Linux環境で動作する汎用ネットワークフレームワークを個人で開発しています。
-TCP・UDP通信の仕組みやデータの送受信、シリアライズ、パケット管理など、ネットワーク通信に関する知識と技術を深めることを目的としています。
-特定のゲームやアプリケーションに依存せず、さまざまなプロジェクトで再利用できるネットワーク基盤の構築を目指しています。
+C++20を用いたLinux向けの汎用ネットワークフレームワークです。
 
-開発環境
+ゲームだけでなく、一般的なネットワークアプリケーションにも利用できるように、通信処理とアプリケーション固有の処理を分離した設計を目指しています。
 
-・C++20
-・Linux / Ubuntu / WSL
-・POSIX Socket API
+2. 設計
 
-開発状況
+システム構成
 
-現在開発中です。
-目標：簡単な位置の計算できるように
-完成：TCP通信・UDP通信・データのシリアライズ・デシリアライズ
+アプリケーションユニット
+          ↕
+アプリケーションデータ定義
+          ↕
+共通ネットワークフレームワーク
+（TCP / UDP通信）
 
-Project Overview
+構成                                ｜　役割
 
-I am independently developing a reusable network framework in C++ for Linux environments.
-The purpose of this project is to deepen my knowledge and technical skills in networking, including TCP/UDP communication, data transmission, serialization, and packet management.
-My goal is to build a reusable networking foundation that is independent of any specific game or application.
+アプリケーションユニット              ｜  通信データの識別・分類・通信方式の定義
 
-Development Environment
+アプリケーション固有の処理            ｜　共通ネットワークフレームワーク
 
-・C++20
-・Linux / Ubuntu / WSL
-・POSIX Socket API
+アプリケーションデータ定義            ｜　データの送受信・管理・解析・振り分け
 
-Development Status
+アプリケーションごとに通信データを定義し、共通ネットワークフレームワークがその定義に基づいて通信処理を行います。
 
-Currently under development.
-Goal：Allow the server to do simple position calulate
-Done: TCP & UDP Communication・Data Serialization and Deserialization
+データ定義
+
+
+項目       　|　内容
+
+MessageId   ｜  データを識別する唯一のキー
+
+Name        ｜　データの名称
+
+Group       ｜　データの分類
+
+Protocol    ｜　TCP / UDPの通信方式
+
+MessageIdのみを検索キーとして使用し、NameやGroupはデータの識別補助や分類に使用します。
+
+Groupはアプリケーション側で自由に定義でき、ゲームではシーン、一般的なアプリケーションではデータや機能の分類として利用できます。
+
+設計方針
+
+アプリケーション固有の処理と共通通信処理の分離、TCP / UDPの通信方式をデータ定義に基づいて選択、再利用性・拡張性を考慮した設計
+
+3. 実装済み機能
+
+１.TCP / UDPソケット管理
+２.Non-blocking I/O
+３.epollによるイベント管理
+４.TCP部分送信処理・送信バッファ管理
+５.TCP / UDPデータ送受信
+６.データのシリアライズ・デシリアライズ
+７.PacketWriter / PacketReader
+８.パケットのエンコード・デコード
+９.ServerTime / ServerLoop
+
+4. 目標
+達成目標：2027年1月末まで
+１.Unityプロジェクトとの連携による簡単なデータ送受信、およびサーバー側でのゲームAI処理の実現
+２.データベースとの連携によるデータの保存・取得・更新処理の実現（API）
+
