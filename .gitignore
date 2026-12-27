@@ -14,3 +14,11 @@ cmake-build-*/
 .vscode/
 /server
 /TestFolder/
+/main.cpp
+
+# Local installation packages
+/cloudflared-linux-amd64.deb
+
+# Temporary network test files
+/received.bin
+/udp_test
