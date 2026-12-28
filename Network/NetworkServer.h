@@ -1,16 +1,21 @@
 #pragma once
 
-#include <netinet/in.h>
+#include "Buffer/UDPReceiveBlockPool.h"
 
+
+
+#include <netinet/in.h>
 #include <array>
 #include <deque>
 #include <cstring>
 #include <cstdint>
 #include <cstddef>
-#include <deque>
+#include <memory>
 #include <vector>
 #include <unordered_map>
 #include <utility>
+
+
 
 enum class SocketIOResult : std::uint8_t
 {
@@ -19,7 +24,8 @@ enum class SocketIOResult : std::uint8_t
     Disconnected,       //  client disconnected
     BudgetExhausted,     //  unexpected socket error occurred.
     Error,               //  others reason that it cant be success
-    BufferFull
+    BufferFull,
+    DatagramDiscarded
 };
 
 // Store an individual TCP transmission buffer.
@@ -52,6 +58,7 @@ struct TCPReceiveBuffer
 
     std::size_t usedBytes = 0;
 };
+
 
 // Define the role of each socket managed by the NetworkServer.
 enum class SocketType : std::uint8_t
@@ -184,17 +191,28 @@ private:
     static bool TryConsumeTCPData(int socket, std::size_t dataSize);
 
 
+    // UDP receive buffer management
+    inline static std::unordered_map<int, UDPReceiveBuffer> udpReceiveBuffers;
+    // Shared UDP receive block pool
+    inline static UDPReceiveBlockPool udpReceiveBlockPool;
+    // The maximum number of receive attempts per UDP event.
+    inline static constexpr int maxUDPReceiveCount = 32;
 
+    inline static constexpr std::size_t maxUDPReceiveBlockCount = 32;
 
     inline static constexpr std::size_t udpSendBufferSize = 1200;
     // The maximum supported UDP payload size.
-    inline static constexpr std::size_t udpReceiveBufferSize = 1200;
-    // The maximum number of receive attempts per UDP event.
-    inline static constexpr int maxUDPReceiveCount = 32;
+    inline static constexpr std::size_t udpReceiveBufferSize = udpReceiveDatagramSize;
+
     // Process events from a UDP socket.
     static void HandleUDPEvent(int socket, std::uint32_t events);
-    
+    static void ReleaseUDPReceiveBuffer(UDPReceiveBuffer& receiveBuffer);
 
+    static SocketIOResult TryReceiveUDP(int socket, std::size_t& receivedBytes);
+    static bool TryPeekUDPData(int socket, const UDPReceiveData*& data);
+    static bool TryConsumeUDPData(int socket);
 
+    static std::size_t GetUDPReadableDatagramCount(int socket);
+    static SocketIOResult TryDiscardUDPData(int socket);
 
 };

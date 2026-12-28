@@ -91,7 +91,11 @@ void NetworkServer::Update()
                 HandleUDPEvent(socket, eventFlags);
                 break;
         }
+
     }
+
+    // Release unused UDP receive blocks.
+    udpReceiveBlockPool.ReleaseUnusedBlocks();
 }
 
 // it only find is that the linking is inside the dictaray
@@ -374,6 +378,16 @@ bool NetworkServer::TryCreateUDPSocket(std::uint16_t port, int& socket)
         close(newSocket);
         return false;
     }
+
+    // Create an independent UDP receive buffer.
+    auto [receiveIterator, receiveInserted] = udpReceiveBuffers.try_emplace(newSocket);
+    if (!receiveInserted)
+    {
+        CloseSocket(newSocket);
+        return false;
+    }
+
+
     // Output the file descriptor of the registered socket.
     socket = newSocket;
 
@@ -499,6 +513,7 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
 
             case SocketIOResult::BufferFull:
             case SocketIOResult::Disconnected:
+            case SocketIOResult::DatagramDiscarded:
             case SocketIOResult::Error:
 
                 // Close the connection when transmission fails.
@@ -527,13 +542,8 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
 
             case SocketIOResult::WouldBlock:
             case SocketIOResult::BudgetExhausted:
-                return;
-        
             case SocketIOResult::Disconnected:
-                std::cout << "TCP Client Disconnected: " << socket << std::endl;
-                CloseSocket(socket);
-                return;
-        
+            case SocketIOResult::DatagramDiscarded:
             case SocketIOResult::Error:
                 CloseSocket(socket);
                 return;
@@ -733,60 +743,37 @@ bool NetworkServer::TryConsumeTCPData(int socket, std::size_t dataSize)
 // to spec the clients
 void NetworkServer::HandleUDPEvent(int socket, std::uint32_t events)
 {
- // Check whether the socket is ready for reading.
+    // Check whether the socket is ready for reading.
     if ((events & EPOLLIN) == 0) return;
 
-    char buffer[udpReceiveBufferSize];
-
-    for (int i = 0; i < maxUDPReceiveCount; ++i)
+    for (int i = 0; i < maxUDPReceiveCount; i++)
     {
-        // Store the address of the sender.
-        sockaddr_in senderAddress{};
-        socklen_t addressLength = sizeof(senderAddress);
 
-        // Receive a UDP datagram and retrieve its original size.
-        // ssize_t recvfrom(
-        // int sockfd,                  // socket
-        // void* buf,                   // data buffer
-        // size_t len,                  // buffer's soze
-        // int flags,                   // the lenght of Datagram return
-        // struct sockaddr* src_addr,   // save the Client Ip and port
-        // socklen_t* addrlen           // the address lenght
-        // );
-        const ssize_t receivedBytes = recvfrom(
-            socket,
-            buffer,
-            sizeof(buffer),
-            MSG_TRUNC,
-            reinterpret_cast<sockaddr*>(&senderAddress),
-            &addressLength
-        );
-        // it's out put Data + Data's Size + Sender Address
+        std::size_t receivedBytes = 0;
 
-        // Handle receive errors.
-        if (receivedBytes == -1)
+        const SocketIOResult result = TryReceiveUDP(socket, receivedBytes);
+
+        switch (result)
         {
-            if (errno == EINTR) continue;
+        case SocketIOResult::Success:
 
-            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+            std::cout << "UDP Socket: " << socket << " | Received: " << receivedBytes<< " Bytes" << std::endl;
+            TestUDPReceiveBuffer(socket);
 
-            // TODO: Handle other UDP receive errors.
             break;
+
+        case SocketIOResult::DatagramDiscarded:
+            std::cout << "UDP Datagram Discarded"<< std::endl;
+            break;
+
+        case SocketIOResult::BufferFull:
+        case SocketIOResult::WouldBlock:
+        case SocketIOResult::BudgetExhausted:
+        case SocketIOResult::Disconnected:
+        case SocketIOResult::Error:
+
+            return;
         }
-
-        // Discard datagrams exceeding the supported payload size.
-        if (static_cast<std::size_t>(receivedBytes) > sizeof(buffer))
-        {
-            std::cout << "UDP Datagram Discarded: "<< receivedBytes << " Bytes" << std::endl;
-            continue;
-        }
-
-        // Display the received UDP data.
-        std::cout << "UDP Socket: " << socket << " | Received: " << receivedBytes << " Bytes" << std::endl;
-
-        // Display the sender's IP address and port.
-        std::cout << "Sender: " << inet_ntoa(senderAddress.sin_addr) << ":" << ntohs(senderAddress.sin_port) << std::endl;
-
 
     }
 }
@@ -809,6 +796,16 @@ bool NetworkServer::CloseSocket(int socket)
     // Release the TCP send buffer if it exists.
     tcpSendBuffers.erase(socket);
     tcpReceiveBuffers.erase(socket);
+
+    // Return UDP receive blocks to the shared pool.
+    auto udpIterator = udpReceiveBuffers.find(socket);
+
+    if (udpIterator != udpReceiveBuffers.end())
+    {
+        ReleaseUDPReceiveBuffer(udpIterator->second);
+
+        udpReceiveBuffers.erase(udpIterator);
+    }
 
     // Remove the socket from the socket container.
     sockets.erase(iterator);
@@ -834,6 +831,15 @@ void NetworkServer::Stop()
     tcpSendBuffers.clear();
     tcpReceiveBuffers.clear();
 
+    // Return all UDP receive blocks
+    for (auto& [socket, receiveBuffer] : udpReceiveBuffers){ ReleaseUDPReceiveBuffer(receiveBuffer); }
+    udpReceiveBuffers.clear();
+
+    // Clear the shared UDP block pool
+    if (!udpReceiveBlockPool.Clear())std::cerr << "UDP Block Pool Clear Failed"<< std::endl;
+
+
+
     // Close the epoll instance.
     if (epollFD != -1)
     {
@@ -846,7 +852,6 @@ void NetworkServer::Stop()
 }
 
 // Register the socket event that we want
-
 bool NetworkServer::RegisterSocketEvent(int socket)
 {
     // Check whether the epoll instance is available.
@@ -880,6 +885,7 @@ bool NetworkServer::RegisterSocketEvent(int socket)
     // 0 = success , -1 = fail
     // if the watching list have the socket will retuen -1 as well
     return epoll_ctl(epollFD, EPOLL_CTL_ADD, socket, &event) == 0;
+    
 }
 
 // it just stop to watching wont stop the socket
@@ -1023,3 +1029,203 @@ SocketIOResult NetworkServer::FlushTCPSendBuffer(int socket)
     return SocketIOResult::Success;
 }
 
+void NetworkServer::ReleaseUDPReceiveBuffer(UDPReceiveBuffer& receiveBuffer)
+{
+    // Return all blocks to the shared pool
+    while (!receiveBuffer.blocks.empty())
+    {
+        udpReceiveBlockPool.ReturnBlock(std::move(receiveBuffer.blocks.front()));
+
+        receiveBuffer.blocks.pop_front();
+    }
+
+    // Reset the unread datagram count
+    receiveBuffer.usedDatagramCount = 0;
+}
+
+SocketIOResult NetworkServer::TryReceiveUDP(int socket, std::size_t& receivedBytes)
+{
+    receivedBytes = 0;
+
+    if (!isRunning) return SocketIOResult::Error;
+
+    auto iterator = udpReceiveBuffers.find(socket);
+
+    if (iterator == udpReceiveBuffers.end()) return SocketIOResult::Error;
+
+    UDPReceiveBuffer& receiveBuffer = iterator->second;
+
+    bool blockAdded = false;
+
+    // Check whether a writable block exists.
+    if (receiveBuffer.blocks.empty() || receiveBuffer.blocks.back()->writeIndex == udpReceiveBlockSize)
+    {
+        std::unique_ptr<UDPReceiveBlock> newBlock;
+
+        // Acquire a block if the socket capacity allows it.
+        if (receiveBuffer.blocks.size() < maxUDPReceiveBlockCount)
+            newBlock = udpReceiveBlockPool.AcquireBlock();
+
+        if (newBlock)
+            // Add a newly acquired block.
+            receiveBuffer.blocks.emplace_back(std::move(newBlock));
+        else
+        {
+            // Check the next datagram before dropping old data.
+            ssize_t pendingBytes;
+
+            while (true)
+            {
+                pendingBytes = recvfrom(socket, nullptr, 0, MSG_PEEK | MSG_TRUNC, nullptr, nullptr);
+                if (pendingBytes < 0 && errno == EINTR)continue;
+                break;
+            }
+
+            // Check whether a datagram is available.
+            if (pendingBytes < 0)
+            {
+                if (errno == EAGAIN || errno == EWOULDBLOCK) 
+                    return SocketIOResult::WouldBlock;
+
+                return SocketIOResult::Error;
+            }
+
+            // Discard oversized datagrams.
+            if (static_cast<std::size_t>(pendingBytes) > udpReceiveDatagramSize)
+                return TryDiscardUDPData(socket);
+
+            // Reuse the oldest block through the shared pool.
+            if (!udpReceiveBlockPool.TryReuseOldestBlock(receiveBuffer))
+                return TryDiscardUDPData(socket);
+        }
+
+        blockAdded = true;
+    }
+
+    UDPReceiveBlock& receiveBlock = *receiveBuffer.blocks.back();
+
+    UDPReceiveData& receiveData = receiveBlock.datagrams[receiveBlock.writeIndex];
+
+    while (true)
+    {
+        socklen_t addressLength = sizeof(receiveData.senderAddress);
+
+        // Receive directly into the datagram slot.
+        const ssize_t result = recvfrom(socket, receiveData.data.data(), receiveData.data.size(),
+            MSG_TRUNC, reinterpret_cast<sockaddr*>(&receiveData.senderAddress), &addressLength);
+
+        // Retry if interrupted by a signal.
+        if (result < 0 && errno == EINTR) continue;
+
+        // Commit a successfully received datagram.
+        if (result >= 0 && static_cast<std::size_t>(result) <= receiveData.data.size())
+        {
+            receivedBytes = static_cast<std::size_t>(result);
+
+            receiveData.socket = socket;
+            receiveData.dataSize = receivedBytes;
+
+            receiveBlock.writeIndex++;
+            receiveBuffer.usedDatagramCount++;
+
+            return SocketIOResult::Success;
+        }
+
+        const int receiveError = errno;
+
+        // Return the unused block to the shared pool.
+        if (blockAdded)
+        {
+            udpReceiveBlockPool.ReturnBlock(std::move(receiveBuffer.blocks.back()));
+            receiveBuffer.blocks.pop_back();
+        }
+
+        // Discard oversized datagrams.
+        if (result >= 0) return SocketIOResult::DatagramDiscarded;
+
+        // No more datagrams are available.
+        if (receiveError == EAGAIN || receiveError == EWOULDBLOCK)
+            return SocketIOResult::WouldBlock;
+
+        return SocketIOResult::Error;
+    }
+}
+
+bool NetworkServer::TryPeekUDPData(int socket, const UDPReceiveData*& data)
+{
+    data = nullptr;
+
+    auto iterator = udpReceiveBuffers.find(socket);
+
+    if (iterator == udpReceiveBuffers.end())return false;
+
+    const UDPReceiveBuffer& receiveBuffer = iterator->second;
+
+    // Check whether a datagram is available.
+    if (receiveBuffer.usedDatagramCount == 0 || receiveBuffer.blocks.empty()) return false;
+
+    // Get the first receive block.
+    const UDPReceiveBlock& receiveBlock = *receiveBuffer.blocks.front();
+
+    // Return a pointer to the next unread datagram.
+    data = &receiveBlock.datagrams[receiveBlock.readIndex];
+
+    return true;
+}
+
+bool NetworkServer::TryConsumeUDPData(int socket)
+{
+    auto iterator = udpReceiveBuffers.find(socket);
+
+    if (iterator == udpReceiveBuffers.end()) return false;
+
+    UDPReceiveBuffer& receiveBuffer = iterator->second;
+
+    // Check whether a datagram is available.
+    if (receiveBuffer.usedDatagramCount == 0 || receiveBuffer.blocks.empty()) return false;
+
+    UDPReceiveBlock& receiveBlock = *receiveBuffer.blocks.front();
+
+    // Consume one datagram.
+    receiveBlock.readIndex++;
+
+    receiveBuffer.usedDatagramCount--;
+
+    // Return the block when all datagrams are consumed.
+    if (receiveBlock.readIndex == receiveBlock.writeIndex)
+    {
+        udpReceiveBlockPool.ReturnBlock(std::move(receiveBuffer.blocks.front()));
+        receiveBuffer.blocks.pop_front();
+    }
+
+    return true;
+}
+
+std::size_t NetworkServer::GetUDPReadableDatagramCount(int socket)
+{
+    auto iterator = udpReceiveBuffers.find(socket);
+
+    if (iterator == udpReceiveBuffers.end())return 0;
+    return iterator->second.usedDatagramCount;
+}
+
+SocketIOResult NetworkServer::TryDiscardUDPData(int socket)
+{
+    if (!isRunning) return SocketIOResult::Error;
+
+    if (udpReceiveBuffers.find(socket) == udpReceiveBuffers.end()) return SocketIOResult::Error;
+
+    while (true)
+    {
+        // Remove one datagram without storing its payload.
+        const ssize_t result = recvfrom(socket, nullptr, 0, MSG_TRUNC, nullptr, nullptr);
+
+        if (result >= 0) return SocketIOResult::DatagramDiscarded;
+
+        if (errno == EINTR) continue;
+
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return SocketIOResult::WouldBlock;
+
+        return SocketIOResult::Error;
+    }
+}
