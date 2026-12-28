@@ -1,6 +1,10 @@
 #pragma once
 
 #include <netinet/in.h>
+
+#include <array>
+#include <deque>
+#include <cstring>
 #include <cstdint>
 #include <cstddef>
 #include <deque>
@@ -14,7 +18,8 @@ enum class SocketIOResult : std::uint8_t
     WouldBlock,         //  cant recive
     Disconnected,       //  client disconnected
     BudgetExhausted,     //  unexpected socket error occurred.
-    Error               //  others reason that it cant be success
+    Error,               //  others reason that it cant be success
+    BufferFull
 };
 
 // Store an individual TCP transmission buffer.
@@ -29,6 +34,23 @@ struct TCPSendBuffer
 {
     std::deque<TCPSendData> pendingData;
     std::size_t pendingBytes = 0;
+};
+
+inline constexpr std::size_t tcpReceiveBlockSize = 32 * 1024;
+
+struct TCPReceiveBlock
+{
+    std::array<char, tcpReceiveBlockSize> data;
+
+    std::size_t readIndex = 0;
+    std::size_t writeIndex = 0;
+};
+
+struct TCPReceiveBuffer
+{
+    std::deque<TCPReceiveBlock> blocks;
+
+    std::size_t usedBytes = 0;
 };
 
 // Define the role of each socket managed by the NetworkServer.
@@ -87,6 +109,7 @@ public:
     // Check whether a socket is managed by the network server.
     static bool HasSocket(int socket);
 
+
 private:
     // the limit of the listener line of the TCP 
     inline static int listenBacklog = 128;
@@ -143,6 +166,26 @@ private:
     // Process events from a TCP connection socket.
     static void HandleTCPConnectionEvent(int socket, std::uint32_t events);
 
+
+    // TCP receive buffers for each TCP connection
+    inline static std::unordered_map<int, TCPReceiveBuffer> tcpReceiveBuffers;
+    // Maximum capacity of each TCP receive buffer
+    inline static constexpr std::size_t maxTCPReceiveBlockCount = 32;
+
+    // Receive TCP data directly into the receive buffer
+    static SocketIOResult TryReceiveTCP(int socket, std::size_t& receivedBytes);
+    // Get the number of unread bytes in the TCP receive buffer
+    static std::size_t GetTCPReadableBytes(int socket);
+
+    // Peek TCP data without consuming it
+    static bool TryPeekTCPData(int socket, std::size_t dataSize, std::vector<char>& temporaryBuffer, const char*& data);
+
+    // Consume processed data from the TCP receive buffer
+    static bool TryConsumeTCPData(int socket, std::size_t dataSize);
+
+
+
+
     inline static constexpr std::size_t udpSendBufferSize = 1200;
     // The maximum supported UDP payload size.
     inline static constexpr std::size_t udpReceiveBufferSize = 1200;
@@ -151,4 +194,7 @@ private:
     // Process events from a UDP socket.
     static void HandleUDPEvent(int socket, std::uint32_t events);
     
+
+
+
 };

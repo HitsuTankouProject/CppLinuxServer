@@ -399,8 +399,7 @@ void NetworkServer::HandleTCPListenerEvent(int socket, std::uint32_t events)
         // SOCK_NONBLOCK => new socket will be non-block
         // SOCK_CLOEXEC => shut down the FD want the exec success
         // );        
-        const int clientSocket = accept4(socket, reinterpret_cast<sockaddr*>(&clientAddress),
-            &addressLength, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        const int clientSocket = accept4(socket, reinterpret_cast<sockaddr*>(&clientAddress), &addressLength, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
         // Handle accept errors.
         if (clientSocket == -1)
@@ -424,6 +423,19 @@ void NetworkServer::HandleTCPListenerEvent(int socket, std::uint32_t events)
             close(clientSocket);
             continue;
         }
+
+        // Create a receive buffer for the TCP connection
+        auto [receiveIterator, receiveInserted] = tcpReceiveBuffers.try_emplace(clientSocket);
+
+        if (!receiveInserted)
+        {
+            CloseSocket(clientSocket);
+            continue;
+            }
+
+        // Allocate the fixed-capacity receive buffer
+        receiveIterator->second.blocks.emplace_back();
+
 
         // Register the client socket in the epoll interest list.
         if (!RegisterSocketEvent(clientSocket))
@@ -485,6 +497,7 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
                 // Keep EPOLLOUT enabled for the remaining data.
                 break;
 
+            case SocketIOResult::BufferFull:
             case SocketIOResult::Disconnected:
             case SocketIOResult::Error:
 
@@ -497,44 +510,222 @@ void NetworkServer::HandleTCPConnectionEvent(int socket, std::uint32_t events)
     // Check whether the socket is ready for reading or has hung up.
     if ((events & (EPOLLIN | EPOLLHUP)) == 0) return;
 
-    // tcpReceiveBufferSize = once recive's size can be
-    char buffer[tcpReceiveBufferSize];
-
     // maxTCPReceiveCount = once recive can handle events
-    for (int i = 0; i < maxTCPReceiveCount; ++i)
+    for (int i = 0; i < maxTCPReceiveCount; i++)
     {
-        // Receive data from the TCP connection.
-        // reuse the buffer space
-        // recv will cover the old buffer
-        const ssize_t receivedBytes = recv(socket, buffer, sizeof(buffer),0);
-        // it's out put Data + Data's Size 
 
-        // Process the received data.
-        if (receivedBytes > 0)
+        std::size_t receivedBytes = 0;
+        const SocketIOResult result = TryReceiveTCP(socket, receivedBytes);
+        switch (result)
         {
-            std::cout << "TCP Socket: " << socket << " | Received: " << receivedBytes << " Bytes" << std::endl;
-            continue;
+            case SocketIOResult::Success:
+                std::cout << "TCP Socket: " << socket << " | Received: " << receivedBytes << " Bytes" << std::endl;
+                break;
+
+            case SocketIOResult::BufferFull:
+                return;
+
+            case SocketIOResult::WouldBlock:
+            case SocketIOResult::BudgetExhausted:
+                return;
+        
+            case SocketIOResult::Disconnected:
+                std::cout << "TCP Client Disconnected: " << socket << std::endl;
+                CloseSocket(socket);
+                return;
+        
+            case SocketIOResult::Error:
+                CloseSocket(socket);
+                return;
         }
-
-        // The client has closed its sending side.
-        if (receivedBytes == 0)
-        {
-            std::cout << "TCP Client Disconnected: " << socket << std::endl;
-            CloseSocket(socket);
-            return;
-        }
-
-        // Retry if the system call was interrupted.
-        if (errno == EINTR) continue;
-
-        // Stop receiving when no more data is available.
-        if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-
-        // Close the connection when a receive error occurs.
-        CloseSocket(socket);
-        return;
     }
 }
+
+SocketIOResult NetworkServer::TryReceiveTCP(int socket, std::size_t& receivedBytes)
+{
+    receivedBytes = 0;
+
+    if (!isRunning) return SocketIOResult::Error;
+
+    auto iterator = tcpReceiveBuffers.find(socket);
+
+    if (iterator == tcpReceiveBuffers.end()) return SocketIOResult::Error;
+
+    TCPReceiveBuffer& receiveBuffer = iterator->second;
+
+    if (receiveBuffer.blocks.empty()) return SocketIOResult::Error;
+
+    bool blockAdded = false;
+
+    // Allocate a new block when the last block is full
+    if (receiveBuffer.blocks.back().writeIndex == tcpReceiveBlockSize)
+    {
+        if (receiveBuffer.blocks.size() >= maxTCPReceiveBlockCount) return SocketIOResult::BufferFull;
+
+        receiveBuffer.blocks.emplace_back();
+
+        blockAdded = true;
+    }
+
+    TCPReceiveBlock& receiveBlock = receiveBuffer.blocks.back();
+
+    // Calculate the available space in the current block
+    const std::size_t writableBytes = tcpReceiveBlockSize - receiveBlock.writeIndex;
+
+    const std::size_t allowedReceiveBytes = std::min(writableBytes, tcpReceiveBufferSize);
+
+    char* writePosition = receiveBlock.data.data() + receiveBlock.writeIndex;
+
+    while (true)
+    {
+        const ssize_t result = recv(socket, writePosition, allowedReceiveBytes, 0);
+
+        if (result > 0)
+        {
+            receivedBytes = static_cast<std::size_t>(result);
+
+            receiveBlock.writeIndex += receivedBytes;
+
+            receiveBuffer.usedBytes += receivedBytes;
+
+            return SocketIOResult::Success;
+        }
+
+        if (result < 0 && errno == EINTR) continue;
+
+        const int receiveError = errno;
+
+        // Release the newly allocated block if no data was received
+        if (blockAdded) receiveBuffer.blocks.pop_back();
+
+        if (result == 0) return SocketIOResult::Disconnected;
+
+        if (receiveError == EAGAIN || receiveError == EWOULDBLOCK) return SocketIOResult::WouldBlock;
+
+        if (receiveError == ECONNRESET || receiveError == ENOTCONN) return SocketIOResult::Disconnected;
+
+        return SocketIOResult::Error;
+    }
+}
+
+
+std::size_t NetworkServer::GetTCPReadableBytes(int socket)
+{
+    auto iterator = tcpReceiveBuffers.find(socket);
+
+    if (iterator == tcpReceiveBuffers.end())
+        return 0;
+
+    return iterator->second.usedBytes;
+}
+
+bool NetworkServer::TryPeekTCPData(int socket, std::size_t dataSize, std::vector<char>& temporaryBuffer, const char*& data)
+{
+    data = nullptr;
+
+    auto iterator = tcpReceiveBuffers.find(socket);
+
+    if (iterator == tcpReceiveBuffers.end()) return false;
+
+    const TCPReceiveBuffer& receiveBuffer = iterator->second;
+
+    if (dataSize == 0 || dataSize > receiveBuffer.usedBytes) return false;
+
+    if (receiveBuffer.blocks.empty()) return false;
+
+    const TCPReceiveBlock& firstBlock = receiveBuffer.blocks.front();
+
+    const std::size_t firstBlockReadableBytes = firstBlock.writeIndex - firstBlock.readIndex;
+
+    // Return the original data directly if it is contiguous
+    if (dataSize <= firstBlockReadableBytes)
+    {
+        data = firstBlock.data.data() + firstBlock.readIndex;
+
+        return true;
+    }
+
+    // Prepare temporary storage for cross-block data
+    temporaryBuffer.resize(dataSize);
+
+    std::size_t copiedBytes = 0;
+
+    // Copy the required data from each block in FIFO order
+    for (const TCPReceiveBlock& receiveBlock : receiveBuffer.blocks)
+    {
+        const std::size_t readableBytes = receiveBlock.writeIndex - receiveBlock.readIndex;
+
+        const std::size_t remainingBytes = dataSize - copiedBytes;
+
+        const std::size_t copySize = std::min(readableBytes, remainingBytes);
+
+        std::memcpy(temporaryBuffer.data() + copiedBytes, receiveBlock.data.data() + receiveBlock.readIndex, copySize);
+
+        copiedBytes += copySize;
+
+        if (copiedBytes == dataSize)
+        {
+            data = temporaryBuffer.data();
+
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool NetworkServer::TryConsumeTCPData(int socket, std::size_t dataSize)
+{
+    auto iterator = tcpReceiveBuffers.find(socket);
+
+    if (iterator == tcpReceiveBuffers.end())
+        return false;
+
+    TCPReceiveBuffer& receiveBuffer = iterator->second;
+
+    if (dataSize == 0 || dataSize > receiveBuffer.usedBytes)
+        return false;
+
+    std::size_t remainingBytes = dataSize;
+
+    // Consume data from each block in FIFO order
+    while (remainingBytes > 0)
+    {
+        TCPReceiveBlock& receiveBlock =
+            receiveBuffer.blocks.front();
+
+        const std::size_t readableBytes =
+            receiveBlock.writeIndex - receiveBlock.readIndex;
+
+        const std::size_t consumeSize =
+            std::min(readableBytes, remainingBytes);
+
+        receiveBlock.readIndex += consumeSize;
+
+        receiveBuffer.usedBytes -= consumeSize;
+
+        remainingBytes -= consumeSize;
+
+        // Check whether the current block is fully consumed
+        if (receiveBlock.readIndex == receiveBlock.writeIndex)
+        {
+            if (receiveBuffer.blocks.size() > 1)
+            {
+                // Release the fully consumed block
+                receiveBuffer.blocks.pop_front();
+            }
+            else
+            {
+                // Reset the last block for reuse
+                receiveBlock.readIndex = 0;
+                receiveBlock.writeIndex = 0;
+            }
+        }
+    }
+
+    return true;
+}
+
 
 
 // UDP recive didnt requide the FD
@@ -617,6 +808,7 @@ bool NetworkServer::CloseSocket(int socket)
 
     // Release the TCP send buffer if it exists.
     tcpSendBuffers.erase(socket);
+    tcpReceiveBuffers.erase(socket);
 
     // Remove the socket from the socket container.
     sockets.erase(iterator);
@@ -640,7 +832,8 @@ void NetworkServer::Stop()
 
     // Release all TCP send buffers.
     tcpSendBuffers.clear();
-    
+    tcpReceiveBuffers.clear();
+
     // Close the epoll instance.
     if (epollFD != -1)
     {
@@ -829,5 +1022,4 @@ SocketIOResult NetworkServer::FlushTCPSendBuffer(int socket)
 
     return SocketIOResult::Success;
 }
-
 
